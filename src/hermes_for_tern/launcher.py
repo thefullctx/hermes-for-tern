@@ -15,6 +15,9 @@ import tern_sdk
 from . import __version__
 
 MARKER = "# hermes-for-tern managed launcher"
+# Set by `omh` for its own TUI (omh/tui/launch.py, FALLBACK_SENTINEL_ENV), which starts `hermes --tui`
+# in the terminal the person is in. Tern must not take that over: omh's TUI keeps its own look.
+OMH_TUI_LAUNCH_ENV = "OMH_TUI_FALLBACK_SENTINEL"
 
 
 def settings_path() -> Path:
@@ -192,6 +195,8 @@ def main(argv: list[str] | None = None) -> int:
         original = original_command(config)
         if args and args[0] == "--plain":
             return passthrough(original, args[1:])
+        if OMH_TUI_LAUNCH_ENV in os.environ and config.get("omh_tui_passthrough", True):
+            return passthrough(original, args)
         options = native_options(args)
         if options is None:
             return passthrough(original, args)

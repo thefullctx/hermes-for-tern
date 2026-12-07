@@ -60,6 +60,43 @@ def test_outside_tern_runs_original_interactive_command_with_same_options(monkey
     assert calls == [("/real/hermes", ["--model", "m", "--profile", "work"])]
 
 
+def test_omh_tui_launch_keeps_its_own_look_inside_tern(monkeypatch):
+    calls = []
+    monkeypatch.setattr(launcher, "settings", lambda: {})
+    monkeypatch.setattr(launcher, "original_command", lambda _: "/real/hermes")
+    monkeypatch.setattr(
+        launcher.tern_sdk,
+        "connect",
+        lambda **_: pytest.fail("An omh TUI launch must not be taken over by Tern"),
+    )
+    monkeypatch.setattr(launcher, "passthrough", lambda cmd, args: calls.append((cmd, args)) or 0)
+    monkeypatch.setenv(launcher.OMH_TUI_LAUNCH_ENV, "/tmp/omh-tui/fallback")
+    assert launcher.main(["--tui"]) == 0
+    assert calls == [("/real/hermes", ["--tui"])]
+
+
+def test_omh_tui_passthrough_can_be_turned_off_in_launcher_settings(monkeypatch):
+    seen = []
+    monkeypatch.setattr(launcher, "settings", lambda: {"omh_tui_passthrough": False})
+    monkeypatch.setattr(launcher, "original_command", lambda _: "/real/hermes")
+    monkeypatch.setattr(launcher.tern_sdk, "connect", lambda **params: seen.append(params) or None)
+    monkeypatch.setattr(launcher, "passthrough", lambda *_: 0)
+    monkeypatch.setenv(launcher.OMH_TUI_LAUNCH_ENV, "/tmp/omh-tui/fallback")
+    assert launcher.main(["--tui"]) == 0
+    assert len(seen) == 1
+
+
+def test_plain_hermes_tui_still_asks_tern_for_a_surface(monkeypatch):
+    monkeypatch.delenv(launcher.OMH_TUI_LAUNCH_ENV, raising=False)
+    seen = []
+    monkeypatch.setattr(launcher, "settings", lambda: {})
+    monkeypatch.setattr(launcher, "original_command", lambda _: "/real/hermes")
+    monkeypatch.setattr(launcher.tern_sdk, "connect", lambda **params: seen.append(params) or None)
+    monkeypatch.setattr(launcher, "passthrough", lambda *_: 0)
+    assert launcher.main(["--tui"]) == 0
+    assert seen == [{"app": "hermes", "version": launcher.__version__, "features": ("edit", "undo", "send")}]
+
+
 def test_subcommands_bypass_surface_detection(monkeypatch):
     calls = []
     monkeypatch.setattr(launcher, "settings", lambda: {})
