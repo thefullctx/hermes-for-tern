@@ -41,6 +41,11 @@ The installer saves your existing launcher beside it as `hermes.before-tern` and
 a small wrapper. It never modifies the Hermes repository, dependencies, credentials or
 approval configuration. Keep this checkout and its `.venv` in place while the wrapper is installed.
 
+If you also use omh, its own TUI keeps its look inside Tern: `omh` starts `hermes --tui` in the same
+terminal, and the wrapper passes that launch straight through. To let Tern take over that launch
+too, set `"omh_tui_passthrough": false` in `launcher.json` in `$XDG_CONFIG_HOME/hermes-for-tern/`
+(by default `~/.config/hermes-for-tern/`).
+
 To try it without installing the wrapper, run `uv run hermes-for-tern` inside Tern.
 
 ## Preview
