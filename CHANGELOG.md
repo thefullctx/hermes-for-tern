@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Fixes
+
+- Keep `omh`'s own TUI when running inside Tern: `omh` starts `hermes --tui` in the same terminal,
+  and the Tern launcher took that over. The launcher now hands OMH's TUI launch straight to Hermes,
+  so `omh` keeps its look, while plain `hermes` still opens in Tern. Set
+  `"omh_tui_passthrough": false` in `launcher.json` to let Tern take over OMH's TUI again.
+
 ## 0.1.1 — 2026-11-19
 
 ### Fixes
