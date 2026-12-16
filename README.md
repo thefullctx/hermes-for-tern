@@ -61,7 +61,10 @@ To re-record the scenes and render every preview image (needs Tern and ffmpeg):
 ### Try the demo
 
 Inside Tern, run `uv run hermes-for-tern --demo 30` for a labelled simulation. It makes no model
-requests, runs no tools, and changes no project files.
+requests, runs no tools, and changes no project files. `--demo` defaults to five minutes;
+`--demo 30` and `--demo=30` accept durations from 10 to 1,800 seconds. Demo mode does not require
+installed Hermes or launcher settings and never falls back to the real Hermes command: missing Tern,
+incompatible capabilities, malformed durations and option combinations return an error.
 
 The [visual design and motion notes](docs/design.md) describe the interface and its previews.
 
@@ -133,8 +136,9 @@ paused until you choose **Continue queue** (`/queue-continue`); **Discard queue*
 removes only queued messages.
 
 After a frontend restart, **Restore saved text** (`/recover`) opens the saved text's own session,
-restores its draft and queue, and sends nothing. Clear your current draft and queue first. Saved
-text is isolated by project, profile and session under
+restores its draft and queue, and sends nothing. Clear your current draft and queue first. Each
+restored message keeps its own destination; a message intended for another session stays paused
+and is not rewritten to the resumed session. Saved text is isolated by project, profile and session under
 `$XDG_STATE_HOME/hermes-for-tern` (default `~/.local/state/hermes-for-tern`), in private files.
 Ordinary text is saved at most twice a second, with immediate saves on submission and normal exit;
 a sudden kill can lose the most recent half-second of typing. Secret and clarification answers
@@ -181,7 +185,9 @@ hermes --plain
 
 `TERN_TSP=0 hermes` also disables surface detection. Before moving/removing this checkout or
 updating an installation that replaces its outer `hermes` launcher, uninstall the wrapper.
-The uninstaller refuses to overwrite a launcher that somebody changed after installation.
+The uninstaller validates the complete managed wrapper, including its marker, interpreter
+environment and argument forwarding, and refuses to overwrite a launcher that somebody changed
+after installation.
 
 ## Architecture
 
@@ -199,6 +205,7 @@ Tern pane ⇄ Surface Protocol ⇄ Python adapter ⇄ private bridge ⇄ Hermes 
 - `design.py` and `design/`: packaged artwork, the palette with code colors, styles and motion.
 - `demo_backend.py`: isolated simulation using the same JSON-RPC event path.
 - `app.py`: UI event loop, streaming updates, approvals, clarification, interruption and reconnect.
+- `lifecycle.py`: explicit session-transition ownership, bounded transition buffering and ordering.
 - `recovery.py`: private, atomic storage of unsent ordinary drafts and queues.
 - `diagnostics.py`: bounded startup and capability checks without an agent session.
 - `transcript.py`: search and Markdown export of loaded conversation data.
@@ -206,6 +213,8 @@ Tern pane ⇄ Surface Protocol ⇄ Python adapter ⇄ private bridge ⇄ Hermes 
 The UI polls Tern input continuously while a background reader queues Hermes events.
 Render updates are batched at roughly 30 Hz; the SDK handles diffing, credits and terminal cleanup.
 The backend runs in a separate process with private pipes. Its stdout never reaches the pane directly.
+Transition ownership and what survives each operation are documented in
+[docs/lifecycle.md](docs/lifecycle.md).
 
 ## MVP boundaries
 

@@ -2,6 +2,8 @@ import json
 import sys
 from types import SimpleNamespace
 
+import pytest
+
 from hermes_for_tern import diagnostics, launcher
 
 
@@ -99,3 +101,18 @@ def test_doctor_handles_settings_that_are_valid_json_but_not_an_object(tmp_path,
     path.write_text("[]")
     assert launcher.main(["--doctor"]) == 1
     assert "FAIL launcher/settings" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("replacement", ["$@", "'$@'"])
+def test_doctor_flags_changed_wrapper_argument_quoting(tmp_path, monkeypatch, replacement):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    target = tmp_path / "hermes"
+    target.write_text('#!/bin/sh\nexec real-hermes "$@"\n')
+    target.chmod(0o755)
+    monkeypatch.setattr(launcher.shutil, "which", lambda _: str(target))
+    launcher.install()
+    target.write_text(target.read_text().replace('"$@"', replacement))
+    monkeypatch.setattr(diagnostics, "version", lambda _: "1.2.3")
+    monkeypatch.setattr(diagnostics, "probe", lambda *args: ["OK backend"])
+    lines = diagnostics.diagnose(tmp_path)
+    assert any("launcher differs" in line for line in lines)

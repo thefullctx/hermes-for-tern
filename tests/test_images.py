@@ -21,7 +21,7 @@ from hermes_for_tern.images import (
 )
 from hermes_for_tern.messages import ImageRef, Message
 from hermes_for_tern.recovery import RecoveryStore
-from test_app import FakeBackend, app
+from test_app import FakeBackend, answer, app
 
 
 def picture(color="red", format="PNG"):
@@ -634,3 +634,337 @@ def test_clipboard_failure_messages_point_to_attach_command(monkeypatch, failure
         monkeypatch.setattr("hermes_for_tern.images.subprocess.Popen", unavailable)
     with pytest.raises(ValueError, match="/attach <path>"):
         clipboard_image(1 << 20)
+
+
+def dead_image_record(root, session, queued):
+    old = RecoveryStore(root, None)
+    old.save("", queued, session, False)
+    data = json.loads(old.path.read_text())
+    data["pid"] = None
+    old.path.write_text(json.dumps(data))
+    return old.records()[0]
+
+
+def test_failed_switch_image_destination_survives_restart_and_resume(store, tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    image = store.add(picture())
+    record = dead_image_record(tmp_path, "A", [Message("for B", (image,), "B")])
+    instance = image_app(store)
+    instance.store = RecoveryStore(tmp_path, None)
+    instance.saved_records = [record]
+    instance.restore_drafts()
+    assert instance.switching == "A"
+    answer(
+        instance,
+        "session.resume",
+        {"session_id": "A-live", "session_key": "A", "info": {}, "messages": []},
+    )
+    assert instance.state.session_id == "A-live"
+    assert [message.destination for message in instance.state.queued] == ["B"]
+    saved = json.loads(instance.store.path.read_text())
+    assert [Message.read(message).destination for message in saved["queue"]] == ["B"]
+    instance.continue_queue()
+    assert not [method for method, _, _ in instance.backend.requests if method == "prompt.submit"]
+    assert instance.state.held_message == Message("for B", (image,), "B")
+    assert [method for method, _, _ in instance.backend.requests if method.startswith("image.")] == []
+
+
+def test_recovered_message_becomes_deliverable_after_resuming_its_destination(store, tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    image = store.add(picture())
+    record = dead_image_record(tmp_path, "A", [Message("for B", (image,), "B")])
+    instance = image_app(store)
+    instance.store = RecoveryStore(tmp_path, None)
+    instance.saved_records = [record]
+    instance.restore_drafts()
+    answer(
+        instance,
+        "session.resume",
+        {"session_id": "A-live", "session_key": "A", "info": {}, "messages": []},
+    )
+    instance.continue_queue()
+    assert instance.state.held_message is not None
+    instance.resume_session("B")
+    answer(
+        instance,
+        "session.resume",
+        {"session_id": "B-live", "session_key": "B", "info": {}, "messages": []},
+    )
+    assert instance.state.session_id == "B-live" and instance.state.stored_session_id == "B"
+    instance.local_action("image-held-restore")
+    assert instance.draft.text == "for B" and instance.state.draft_images == (image,)
+    assert instance.state.held_message is None
+    instance.submit()
+    assert instance.delivery is not None and instance.delivery.session_id == "B-live"
+    assert instance.delivery.message == Message("for B", (image,), "B")
+    method, params, _ = instance.backend.requests[-1]
+    assert method == "image.detach" and params["session_id"] == "B-live"
+
+
+def test_failed_mixed_switch_keeps_image_and_text_destinations(store):
+    instance = image_app(store)
+    instance.resume_session("B")
+    image = store.add(picture())
+    instance.state.draft_images = (image,)
+    instance.submit("image for B")
+    instance.submit("text for B")
+    answer(instance, "session.resume", error={"code": 4007, "message": "missing"})
+    assert [message.text for message in instance.state.queued] == ["image for B", "text for B"]
+    assert [message.destination for message in instance.state.queued] == ["B", "B"]
+    assert not [method for method, _, _ in instance.backend.requests if method == "prompt.submit"]
+
+
+def complete_turn(instance, text="answer"):
+    instance.backend.events.put(
+        {
+            "method": "event",
+            "params": {
+                "session_id": instance.state.session_id,
+                "type": "message.complete",
+                "payload": {"status": "complete", "text": text},
+            },
+        }
+    )
+    instance.read_backend()
+
+
+def image_methods(instance):
+    return [
+        method
+        for method, _, _ in instance.backend.requests
+        if method in ("prompt.submit", "image.detach", "image.attach_bytes")
+    ]
+
+
+def finish_image_delivery(instance, store, image):
+    probe = instance.backend.requests[-1]
+    assert probe[0] == "image.detach" and probe[1]["session_id"] == "B-live"
+    assert probe[1]["path"].startswith("/nonexistent/hermes-tern-probe-")
+    resolve(instance.backend, {"detached": False, "count": 0})
+    instance.poll_images()
+    attach = instance.backend.requests[-1]
+    assert attach[0] == "image.attach_bytes" and attach[1]["session_id"] == "B-live"
+    assert base64.b64decode(attach[1]["content_base64"]) == store.read(image)
+    resolve(instance.backend, {"attached": True, "path": "/hermes/1", "count": 1})
+    instance.poll_images()
+    submit = instance.backend.requests[-1]
+    assert submit[0] == "prompt.submit" and submit[1]["session_id"] == "B-live"
+    resolve(instance.backend, {"status": "streaming"})
+    instance.poll_images()
+    assert instance.delivery is None and not instance.state.image_preparing
+
+
+def test_retry_after_failed_image_switch_keeps_paused_queue_until_continue(store, tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    instance = image_app(store)
+    instance.state.stored_session_id = "A"
+    image = store.add(picture())
+    instance.resume_session("B")
+    instance.submit("ordinary instruction")
+    instance.state.draft_images = (image,)
+    instance.submit("image instruction")
+    answer(instance, "session.resume", error={"code": 4007, "message": "missing"})
+    assert instance.switching is None
+    assert instance.state.session_id == "live" and instance.state.stored_session_id == "A"
+    assert instance.state.queue_paused
+    assert instance.state.queued == [
+        Message("ordinary instruction", (), "B"),
+        Message("image instruction", (image,), "B"),
+    ]
+    assert not instance.held_switch and not image_methods(instance)
+
+    instance.resume_session("B")
+    assert instance.switching == "B"
+    instance.submit("new instruction")
+    assert instance.held_switch == [Message("new instruction", (), "B")]
+    answer(
+        instance,
+        "session.resume",
+        {"session_id": "B-live", "session_key": "B", "info": {}, "messages": []},
+    )
+    assert instance.state.session_id == "B-live" and instance.state.stored_session_id == "B"
+    assert not instance.switching and not instance.state.switching
+    assert not image_methods(instance)
+    assert instance.state.queue_paused
+    assert instance.state.queued == [
+        Message("ordinary instruction", (), "B"),
+        Message("image instruction", (image,), "B"),
+        Message("new instruction", (), "B"),
+    ]
+    assert not instance.held_switch and instance.delivery is None and not instance.state.busy
+    saved = json.loads(instance.store.path.read_text())
+    assert [Message.read(message) for message in saved["queue"]] == [
+        Message("ordinary instruction", (), "B"),
+        Message("image instruction", (image,), "B"),
+        Message("new instruction", (), "B"),
+    ]
+
+    instance.continue_queue()
+    assert not instance.state.queue_paused and instance.state.busy
+    assert [message.text for message in instance.state.queued] == ["image instruction", "new instruction"]
+    assert image_methods(instance) == ["prompt.submit"]
+    assert instance.backend.requests[-1][1] == {"session_id": "B-live", "text": "ordinary instruction"}
+    answer(instance, "prompt.submit", {"status": "streaming"})
+
+    complete_turn(instance, "ordinary reply")
+    assert image_methods(instance) == ["prompt.submit", "image.detach"]
+    assert instance.delivery is not None and instance.delivery.message == Message(
+        "image instruction", (image,), "B"
+    )
+    finish_image_delivery(instance, store, image)
+    assert [message.text for message in instance.state.queued] == ["new instruction"]
+    assert [
+        params["text"] for method, params, _ in instance.backend.requests if method == "prompt.submit"
+    ] == [
+        "ordinary instruction",
+        "image instruction",
+    ]
+
+    complete_turn(instance, "image reply")
+    assert [
+        params["text"] for method, params, _ in instance.backend.requests if method == "prompt.submit"
+    ] == [
+        "ordinary instruction",
+        "image instruction",
+        "new instruction",
+    ]
+    assert not instance.state.queued
+    complete_turn(instance, "new reply")
+    assert [
+        params["text"] for method, params, _ in instance.backend.requests if method == "prompt.submit"
+    ] == [
+        "ordinary instruction",
+        "image instruction",
+        "new instruction",
+    ]
+    attaches = [params for method, params, _ in instance.backend.requests if method == "image.attach_bytes"]
+    assert len(attaches) == 1 and base64.b64decode(attaches[0]["content_base64"]) == store.read(image)
+
+
+def test_retry_after_failed_image_switch_does_not_stage_a_leading_queued_image(store, tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    instance = image_app(store)
+    instance.state.stored_session_id = "A"
+    image = store.add(picture())
+    instance.resume_session("B")
+    instance.state.draft_images = (image,)
+    instance.submit("image first")
+    instance.submit("text second")
+    answer(instance, "session.resume", error={"code": 4007, "message": "missing"})
+    assert instance.state.queue_paused
+    assert instance.state.queued == [
+        Message("image first", (image,), "B"),
+        Message("text second", (), "B"),
+    ]
+    assert not image_methods(instance)
+
+    instance.resume_session("B")
+    instance.submit("new during retry")
+    answer(
+        instance,
+        "session.resume",
+        {"session_id": "B-live", "session_key": "B", "info": {}, "messages": []},
+    )
+    assert not image_methods(instance)
+    assert instance.state.queue_paused and instance.delivery is None
+    assert instance.state.queued == [
+        Message("image first", (image,), "B"),
+        Message("text second", (), "B"),
+        Message("new during retry", (), "B"),
+    ]
+
+    instance.continue_queue()
+    assert image_methods(instance) == ["image.detach"]
+    finish_image_delivery(instance, store, image)
+    assert [
+        params["text"] for method, params, _ in instance.backend.requests if method == "prompt.submit"
+    ] == ["image first"]
+    complete_turn(instance, "image reply")
+    assert [
+        params["text"] for method, params, _ in instance.backend.requests if method == "prompt.submit"
+    ] == [
+        "image first",
+        "text second",
+    ]
+    complete_turn(instance, "text reply")
+    assert [
+        params["text"] for method, params, _ in instance.backend.requests if method == "prompt.submit"
+    ] == [
+        "image first",
+        "text second",
+        "new during retry",
+    ]
+    complete_turn(instance, "new reply")
+    assert [
+        params["text"] for method, params, _ in instance.backend.requests if method == "prompt.submit"
+    ] == [
+        "image first",
+        "text second",
+        "new during retry",
+    ]
+    assert [method for method, _, _ in instance.backend.requests].count("image.attach_bytes") == 1
+
+
+def test_retry_without_new_held_messages_keeps_older_work_paused(store, tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    instance = image_app(store)
+    instance.state.stored_session_id = "A"
+    image = store.add(picture())
+    instance.resume_session("B")
+    instance.submit("ordinary instruction")
+    instance.state.draft_images = (image,)
+    instance.submit("image instruction")
+    answer(instance, "session.resume", error={"code": 4007, "message": "missing"})
+    assert instance.state.queue_paused
+    assert not image_methods(instance)
+
+    instance.resume_session("B")
+    assert instance.switching == "B"
+    answer(
+        instance,
+        "session.resume",
+        {"session_id": "B-live", "session_key": "B", "info": {}, "messages": []},
+    )
+    assert instance.state.session_id == "B-live" and instance.state.queue_paused
+    assert instance.state.queued == [
+        Message("ordinary instruction", (), "B"),
+        Message("image instruction", (image,), "B"),
+    ]
+    assert not image_methods(instance)
+
+    instance.continue_queue()
+    assert image_methods(instance) == ["prompt.submit"]
+    assert instance.backend.requests[-1][1] == {"session_id": "B-live", "text": "ordinary instruction"}
+
+
+def test_retry_after_failed_image_switch_can_discard_paused_queue_without_delivery(
+    store, tmp_path, monkeypatch
+):
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    instance = image_app(store)
+    instance.state.stored_session_id = "A"
+    image = store.add(picture())
+    instance.resume_session("B")
+    instance.state.draft_images = (image,)
+    instance.submit("image for B")
+    instance.submit("text for B")
+    answer(instance, "session.resume", error={"code": 4007, "message": "missing"})
+    instance.resume_session("B")
+    instance.submit("new for B")
+    answer(
+        instance,
+        "session.resume",
+        {"session_id": "B-live", "session_key": "B", "info": {}, "messages": []},
+    )
+    assert not image_methods(instance)
+    assert instance.state.queue_paused and len(instance.state.queued) == 3
+
+    instance.local_action("discard-queue")
+    assert not instance.state.queued and not instance.held_switch and instance.delivery is None
+    assert not instance.store.path.exists()
+    instance.read_backend()
+    instance.check_requests()
+    instance.poll_images()
+    complete_turn(instance, "done")
+    instance.continue_queue()
+    assert not instance.state.queued and not image_methods(instance)

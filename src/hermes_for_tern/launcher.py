@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import shlex
 import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 import tern_sdk
@@ -62,24 +64,34 @@ def backend_command(original: str, config: dict) -> list[str]:
     return [sys.executable, "-u", "-m", "hermes_for_tern.gateway_bridge", original]
 
 
-def launcher_body() -> str:
-    return "#!/bin/sh\n" + MARKER + "\nexec " + shlex.quote(sys.executable) + ' -m hermes_for_tern "$@"\n'
+def launcher_body(interpreter: str | None = None) -> str:
+    return (
+        "#!/bin/sh\n"
+        + MARKER
+        + "\nexec "
+        + shlex.quote(interpreter or sys.executable)
+        + ' -m hermes_for_tern "$@"\n'
+    )
 
 
 def launcher_matches(path: Path) -> bool:
-    """Accept interpreter symlinks to this environment, while rejecting changed wrapper logic."""
+    """Accept same-environment interpreter aliases, while requiring the exact wrapper shell text."""
     try:
-        lines = path.read_text().splitlines()
+        content = path.read_text()
+        lines = content.splitlines()
         if len(lines) != 3 or lines[:2] != ["#!/bin/sh", MARKER]:
             return False
         command = shlex.split(lines[2])
-        return (
-            len(command) == 5
-            and command[0] == "exec"
-            and Path(command[1]).absolute().parent == Path(sys.executable).absolute().parent
-            and Path(command[1]).samefile(sys.executable)
-            and command[2:] == ["-m", "hermes_for_tern", "$@"]
-        )
+        if len(command) != 5 or command[0] != "exec" or command[2:] != ["-m", "hermes_for_tern", "$@"]:
+            return False
+        interpreter = command[1]
+        if Path(interpreter).absolute().parent != Path(sys.executable).absolute().parent:
+            return False
+        if not Path(interpreter).samefile(sys.executable):
+            return False
+        # Rebuild from the validated interpreter spelling and compare verbatim: shlex.split
+        # cannot distinguish "$@", unquoted $@ and the literal '$@'.
+        return content == launcher_body(interpreter)
     except (OSError, ValueError):
         return False
 
@@ -106,6 +118,7 @@ def install(target: Path | None = None, backend: list[str] | None = None) -> Non
     path.parent.mkdir(parents=True, exist_ok=True)
     if replacing:
         target.rename(backup)  # preserves an original symlink rather than copying its target
+    temp: Path | None = None
     try:
         path.write_text(
             json.dumps(
@@ -114,11 +127,16 @@ def install(target: Path | None = None, backend: list[str] | None = None) -> Non
             )
             + "\n"
         )
-        temp = target.with_name(target.name + ".tern-tmp")
-        temp.write_text(body)
+        # Exclusive unpredictable name: never follow a predictable leftover temp path.
+        fd, name = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".tmp", dir=target.parent)
+        temp = Path(name)
+        with os.fdopen(fd, "w") as handle:
+            handle.write(body)
         temp.chmod(0o755)
         temp.replace(target)
     except Exception:
+        if temp is not None:
+            temp.unlink(missing_ok=True)
         path.unlink(missing_ok=True)
         if replacing and backup.exists():
             backup.rename(target)
@@ -131,7 +149,7 @@ def uninstall() -> None:
     if not config:
         raise RuntimeError("No managed launcher is installed.")
     target = Path(config["target"])
-    if not target.is_file() or MARKER not in target.read_text():
+    if not launcher_matches(target):
         raise RuntimeError("The launcher has changed since installation; refusing to overwrite it.")
     original = Path(config["original"])
     if config["replaced"] and not original.exists():
@@ -149,8 +167,71 @@ def passthrough(command: str, args: list[str]) -> int:
     return 0
 
 
+def _abbreviates_demo(arg: str) -> bool:
+    if not arg.startswith("--"):
+        return False
+    name = arg.split("=", 1)[0]
+    return len(name) > 2 and name != "--demo" and "--demo".startswith(name)
+
+
+def demo_duration(args: list[str]) -> float | None:
+    """Parse an explicit --demo request and reject abbreviations that could reach Hermes."""
+    index = None
+    for i, arg in enumerate(args):
+        if arg == "--demo" or arg.startswith("--demo="):
+            index = i
+            break
+        if _abbreviates_demo(arg):
+            raise ValueError("The visual demo only accepts --demo, optionally followed by its duration.")
+    if index is None:
+        return None
+    if index != 0 or len(args) > 2:
+        raise ValueError("The visual demo only accepts --demo, optionally followed by its duration.")
+    option = args[0]
+    if option == "--demo":
+        raw = "300" if len(args) == 1 else args[1]
+    elif len(args) == 1:
+        raw = option.split("=", 1)[1]
+    else:
+        raise ValueError("The visual demo only accepts --demo, optionally followed by its duration.")
+    try:
+        duration = float(raw)
+    except ValueError:
+        raise ValueError("Demo duration must be a number of seconds between 10 and 1800.") from None
+    if not math.isfinite(duration) or not 10 <= duration <= 1800:
+        raise ValueError("Demo duration must be between 10 and 1800 seconds.")
+    return duration
+
+
+def run_demo(duration: float) -> int:
+    session = tern_sdk.connect(app="hermes", version=__version__, features=("edit", "undo", "send"))
+    if session is None:
+        raise RuntimeError("The visual demo needs Tern. Run hermes --demo inside Tern.")
+    required = {"col", "card", "md", "editor", "tool", "el"}
+    if not required.issubset(session.caps.kinds) or not session.caps.has("dock"):
+        session.close()
+        raise RuntimeError(
+            "The visual demo needs a compatible Tern pane with columns, cards, Markdown, editor, tool rows and a dock."
+        )
+    from .app import App
+
+    command = [
+        sys.executable,
+        "-u",
+        "-m",
+        "hermes_for_tern.demo_backend",
+        "--duration",
+        str(duration),
+    ]
+    try:
+        return App(session, command, Path.cwd(), {"demo": duration}).run()
+    except BaseException:
+        session.close()
+        raise
+
+
 def native_options(args: list[str]) -> dict | None:
-    parser = argparse.ArgumentParser(add_help=False)
+    parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
     parser.add_argument("--model", "-m")
     parser.add_argument("--provider")
     parser.add_argument("--profile", "-p")
@@ -188,17 +269,21 @@ def main(argv: list[str] | None = None) -> int:
             lines = diagnose(Path.cwd())
             print("\n".join(lines))
             return 1 if any(line.startswith("FAIL") for line in lines) else 0
+        duration = demo_duration(args)
+        if duration is not None:
+            return run_demo(duration)
         config = settings()
         original = original_command(config)
         if args and args[0] == "--plain":
             return passthrough(original, args[1:])
         options = native_options(args)
+        if options is not None and "demo" in options:
+            # Defense in depth: demo mode must only ever come from the validated route above.
+            raise ValueError("Demo requests must be routed before selecting a backend.")
         if options is None:
             return passthrough(original, args)
         session = tern_sdk.connect(app="hermes", version=__version__, features=("edit", "undo", "send"))
         if session is None:
-            if options.get("demo") is not None:
-                raise RuntimeError("The visual demo needs Tern. Run hermes --demo inside Tern.")
             return passthrough(original, args)
         required = {"col", "card", "md", "editor", "tool", "el"}
         if not required.issubset(session.caps.kinds) or not session.caps.has("dock"):
@@ -207,19 +292,6 @@ def main(argv: list[str] | None = None) -> int:
         from .app import App
 
         command = backend_command(original, config)
-        if options.get("demo") is not None:
-            duration = options["demo"]
-            if not 10 <= duration <= 1800:
-                session.close()
-                raise ValueError("Demo duration must be between 10 and 1800 seconds.")
-            command = [
-                sys.executable,
-                "-u",
-                "-m",
-                "hermes_for_tern.demo_backend",
-                "--duration",
-                str(duration),
-            ]
         return App(session, command, Path.cwd(), options).run()
     except (OSError, RuntimeError, ValueError) as exc:
         print(f"Hermes for Tern: {exc}", file=sys.stderr)

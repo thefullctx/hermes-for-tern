@@ -12,6 +12,7 @@ import shlex
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -20,15 +21,20 @@ from hermes_for_tern import __version__
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def native_app(clipboard_path: str) -> int:
+def native_app(clipboard_path: str, state_path: str | None = None) -> int:
     import tern_sdk
 
     from hermes_for_tern.app import App
+    from hermes_for_tern.recovery import RecoveryStore
 
     session = tern_sdk.connect(app="hermes", version=__version__, features=("edit", "undo", "send"))
     if session is None:
         raise RuntimeError("Native QA needs Tern")
     command = [sys.executable, "-u", str(ROOT / "tests/fixtures/recovery_backend.py")]
+    # Tern gives `run` children a disposable HOME/XDG_STATE_HOME sandbox rather than the
+    # value passed to `tern serve`; report where this frontend actually resolves drafts.
+    if state_path is not None:
+        Path(state_path).write_text(str(RecoveryStore(ROOT, None).directory))
     instance = App(session, command, ROOT, {})
     # Headless Tern's clipboard is process-local. Exercise its real empty paste signal,
     # with the OS clipboard reader supplied by a fixture; never replace the user's clipboard.
@@ -75,6 +81,28 @@ class Check:
 
     def send(self, text: str) -> None:
         self.scenario(f"type {json.dumps(text)}\nkey enter")
+
+    def wait_focused_idle(self) -> dict:
+        deadline = time.monotonic() + 12
+        while time.monotonic() < deadline:
+            focused = self.ctl("state").get("focused", {})
+            if not focused.get("busy"):
+                return focused
+            time.sleep(0.08)
+        raise RuntimeError("Final QA frontend did not exit")
+
+    def frontend_command(self, pid: int) -> str:
+        result = subprocess.run(
+            ["ps", "-ax", "-o", "pid=", "-o", "command="],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        for line in result.stdout.splitlines():
+            parts = line.strip().split(None, 1)
+            if len(parts) == 2 and parts[0] == str(pid):
+                return parts[1]
+        return ""
 
     def wait_images(self, count: int) -> None:
         deadline = time.monotonic() + 5
@@ -159,6 +187,7 @@ class Check:
             )
         detail.save(detail_path)
         state_home = self.out / "draft-state" / str(os.getpid())
+        frontend_state = self.out / "frontend-state.txt"
         env = {
             **os.environ,
             "TERN_CONFIG_DIR": str(self.out / "tern-config"),
@@ -179,10 +208,27 @@ class Check:
                         raise RuntimeError(f"Tern did not start; see {self.out / 'tern.log'}")
                     time.sleep(0.08)
                 command = shlex.join(
-                    [sys.executable, str(Path(__file__).resolve()), "--app", str(image_path)]
+                    [
+                        sys.executable,
+                        str(Path(__file__).resolve()),
+                        "--app",
+                        str(image_path),
+                        str(frontend_state),
+                    ]
                 )
                 self.scenario(f"account signed-in\nsize 1200 900\nready\nrun {json.dumps(command)}")
                 self.wait("What would you like to work on?")
+                deadline = time.monotonic() + 5
+                while not frontend_state.exists():
+                    if time.monotonic() >= deadline:
+                        raise RuntimeError("Frontend did not report its draft state directory")
+                    time.sleep(0.08)
+                frontend_directory = Path(frontend_state.read_text().strip())
+                if not (
+                    frontend_directory.is_relative_to(state_home)
+                    or frontend_directory.is_relative_to(Path(tempfile.gettempdir()).resolve())
+                ):
+                    raise RuntimeError(f"Refusing to search non-disposable draft state: {frontend_directory}")
                 self.scenario('shot "composer-idle"')
                 self.scenario(f'drop ".sf-editor" file {json.dumps(str(detail_path))}')
                 self.wait_images(1)
@@ -245,6 +291,7 @@ class Check:
                 self.wait("queued ·")
                 self.scenario("key escape")
                 self.wait("Queue paused")
+                self.wait("Stopped")
                 self.click("Continue queue")
                 self.wait("Received: queued with image · images=1")
                 self.send("approval")
@@ -292,7 +339,7 @@ class Check:
                 deadline = time.monotonic() + 5
                 record = None
                 while record is None:
-                    for path in state_home.rglob("*.json"):
+                    for path in frontend_directory.rglob("*.json"):
                         data = json.loads(path.read_text())
                         if data.get("draft") == "unsent draft after restart" and data.get("draft_images"):
                             record = data
@@ -300,8 +347,12 @@ class Check:
                     if time.monotonic() >= deadline:
                         raise RuntimeError("Frontend draft was not persisted")
                     time.sleep(0.08)
-                # This unique QA state directory identifies only the frontend we launched.
-                os.kill(record["pid"], signal.SIGTERM)
+                # Verify the recorded PID is still the disposable QA frontend we launched.
+                pid = record["pid"]
+                command_line = self.frontend_command(pid)
+                if str(Path(__file__).resolve()) not in command_line or str(self.out) not in command_line:
+                    raise RuntimeError("Refusing to terminate a process that is not the QA frontend")
+                os.kill(pid, signal.SIGTERM)
                 self.wait("Native QA · controlled backend", absent=True)
                 self.scenario(f"ready\nrun {json.dumps(command)}")
                 self.wait("Restore saved text")
@@ -314,7 +365,7 @@ class Check:
                 self.scenario("key ctrl+u")
                 self.send("/quit")
                 self.wait("Native QA · controlled backend", absent=True)
-                assert self.ctl("state")["focused"]["last"]["status"] == 0
+                assert self.wait_focused_idle()["last"]["status"] == 0
                 print(
                     f"Native full-resolution preview/100% zoom, image path/paste, image-only send, queued images, approval, clarification, crash/resume, search and image draft restoration: OK. Screenshots: {self.out / 'serve'}"
                 )
@@ -332,6 +383,6 @@ class Check:
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--app"]:
-        raise SystemExit(native_app(sys.argv[2]))
+        raise SystemExit(native_app(sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else None))
     output = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "work/native-qa"
     Check(output.resolve()).run()

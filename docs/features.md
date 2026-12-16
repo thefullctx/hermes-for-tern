@@ -112,13 +112,26 @@ and it never automatically approves a request.
 - Stop, interruption and failed turns pause the queue. Continue or discard it explicitly.
 - Messages submitted during a session switch wait for the confirmed destination. A failed switch
   returns text-only messages to the draft. Image messages remain paused for that destination;
-  retry the same switch or discard them. None are sent to the previous session.
+  retry the same switch or discard them. None are sent to the previous session. Each message keeps
+  its explicit destination through queueing, recovery, reconnect and restoration; only messages
+  belonging to a completed switch are normalized from its requested id or title to the canonical
+  live session, and resumed queue work stays paused.
+- Destination events, approvals and clarification questions are buffered in bounded protocol order
+  during a session transition and installed after the new session identity resolves. Running state
+  is reconciled with newer events, duplicate questions are ignored, and unrelated or previous-session
+  questions are rejected. Failed, timed-out, disconnected or replaced transitions discard their
+  buffered work without replaying it.
 - A backend disconnect retains the transcript and ordinary drafts, clears stale questions and
   secret inputs, and marks unfinished work interrupted. Reconnect resumes Hermes's stored session
   without resending earlier work. If that fails, starting a new session is an explicit choice.
 - Ordinary drafts and queues are saved privately for their project, profile and stored session.
   Restoring saved text resumes that session and leaves its queue paused. Another live pane's
   recovery record is not offered. Secrets and clarification answers are never saved.
+- The visual demo is isolated: `--demo`, `--demo <seconds>` and `--demo=<seconds>` run only the
+  simulated backend inside a compatible Tern pane, require durations from 10 to 1,800 seconds, and
+  never require launcher settings or fall back to the real Hermes command. Other arguments or
+  option combinations with `--demo` are errors. Ordinary non-demo commands keep their existing
+  passthrough behavior.
 - `/find <text>` searches the full loaded conversation. Next/Previous reveal matching turns,
   including those outside the newest 60. `/find-close` returns to the newest turns.
 - `/export [path]` writes Markdown with all loaded turns and available tool output, even output
