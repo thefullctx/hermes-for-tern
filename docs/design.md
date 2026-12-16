@@ -53,6 +53,9 @@ hermes --demo
 
 It starts automatically and is visibly labelled **SIMULATED DEMO**. It runs the same native frontend
 with a deterministic backend: no model requests, shell commands, or file changes. Stop works normally.
-For a shorter run, use `hermes --demo 30` (seconds). Ordinary `hermes` still uses the real Hermes backend.
+For a shorter run, use `hermes --demo 30` or `hermes --demo=30` (seconds). Ordinary `hermes` still
+uses the real Hermes backend.
 Demo durations must be between 10 and 1,800 seconds. The demo requires Tern and does not fall back
-to the real agent in another terminal.
+to the real agent in another terminal. It needs no installed Hermes command or launcher settings;
+missing Tern, an incompatible Tern pane, malformed durations or extra demo options return an error
+rather than invoking Hermes.

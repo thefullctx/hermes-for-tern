@@ -1,6 +1,33 @@
 # Changelog
 
-## Unreleased
+## 0.1.2 — 2026-12-16
+
+### Fixes
+
+- Preserve each recovered message's explicit session destination instead of rewriting every queued
+  message to the resumed session. Only messages belonging to the requested switch target are
+  normalized to that session's canonical live ID; messages for other sessions stay retained and
+  paused, with their text and images intact.
+- Keep previously paused or restored queued messages paused when a session switch succeeds with a
+  newly held message. Held messages append behind the existing queue in FIFO order and wait for
+  explicit **Continue queue** or `/queue-continue`; only a fresh held batch with no older paused
+  work continues automatically after the destination is confirmed and idle.
+- Keep approvals, clarification questions and running-turn state reliable across initial resume,
+  session switches and reconnects. Destination events and server requests are buffered in protocol
+  order while a transition is unresolved and replayed after the new session identity is known.
+  Running snapshots are reconciled with newer events, duplicate questions are ignored, unrelated or
+  previous-session questions are rejected, and failed, timed-out, disconnected or retired
+  transitions discard their buffered work without replaying it. Buffering is bounded to 512 frames.
+- Refuse uninstall when a managed launcher was changed, including edits that keep the marker,
+  alter argument forwarding or change the interpreter environment. Installation uses exclusive
+  temporary files and cleans them up on failure.
+- Keep demo requests isolated from the real Hermes launcher. `--demo`, `--demo <seconds>` and
+  `--demo=<seconds>` never depend on installed launcher settings or a discovered Hermes command,
+  and missing Tern, incompatible capabilities, malformed arguments, unsupported option combinations
+  or demo startup failure return an error instead of falling back to the real agent.
+- Centralize session transition state and lifecycle coordination in `lifecycle.py`, and document
+  each operation's draft, queue, image, question, in-flight work and session-identity rules in
+  `docs/lifecycle.md`.
 
 ### Fixes
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import shlex
 
-from .editor import Draft
+from .messages import Message
 
 # Sessions `/resume` lists, newest first.
 SESSIONS = 50
@@ -33,6 +33,7 @@ class Sessions:
 
     def start_fresh(self, why: str) -> None:
         """Initial CLI resume may fall back; recovery must never silently change sessions."""
+        self.discard_transition_frames(reject=True)
         if self.recovering or self.restoring:
             self.fail(f"{why}. Retry recovery or explicitly start a new session; your text is retained.")
             self.recovery_error = True
@@ -53,6 +54,34 @@ class Sessions:
         self.state.connection = "ready"
         self.state.activity = "Ready"
         self.state.touch()
+
+    def apply_running_state(self, result: dict) -> None:
+        """Reconcile busy state from a session response before newer events are applied."""
+        self.state.busy = result.get("running") is True
+        if self.state.busy:
+            self.state.activity = "Working"
+
+    def canonicalize_destinations(self, requested: str | None) -> None:
+        """Resolve only messages known to belong to the just-opened session's requested identity.
+
+        A requested session id or title resolves to its canonical stored id on resume. Messages
+        carrying other destinations (or a legacy empty destination) are left untouched: they may
+        belong to another session and need explicit review there.
+        """
+        if requested is None:
+            return
+        canonical = self.state.stored_session_id
+        if requested == canonical:
+            return
+
+        def resolved(message: Message) -> Message:
+            if message.destination != requested:
+                return message
+            return Message(message.text, message.images, canonical)
+
+        self.state.queued = [resolved(message) for message in self.state.queued]
+        if self.state.held_message is not None:
+            self.state.held_message = resolved(self.state.held_message)
 
     def resume_hint(self) -> str:
         """What Hermes's own terminal says on the way out: how to come back to this session. Nothing
@@ -100,34 +129,5 @@ class Sessions:
             )
             self.restoring = None
             return
-        self.switching = target
-        self.state.switching = True
-        self.state.queue_paused = True
-        self.state.touch()
+        self.begin_switch(target)
         self.request("session.resume", self.profiled(session_id=target, cols=self.cols))
-
-    def switch_failed(self) -> None:
-        self.switching = None
-        self.state.switching = False
-        self.state.queue_paused = True
-        if self.held_switch:
-            if any(message.images for message in self.held_switch):
-                self.state.add(
-                    "notice",
-                    "Session switch failed. Image messages remain paused for their destination; retry that switch or discard the queue.",
-                )
-                for message in self.held_switch:
-                    self.state.queue(message)
-            else:
-                self.state.add(
-                    "notice", "Session switch failed. Held messages were kept in your draft; none were sent."
-                )
-                text = "\n\n".join(
-                    [message.text for message in self.held_switch]
-                    + ([self.draft.text] if self.draft.text else [])
-                )
-                self.draft = Draft(text, len(text))
-            self.held_switch.clear()
-        self.restoring = None
-        self.state.touch()
-        self.save_drafts(force=True)

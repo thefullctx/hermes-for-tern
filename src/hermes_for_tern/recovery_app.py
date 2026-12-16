@@ -13,6 +13,7 @@ class Recovery:
     def fail(self, message: str) -> None:
         if self.state.failed:
             return
+        self.discard_transition_frames()
         if self.inflight:
             self.state.held_message = self.inflight
             self.state.held_uncertain = True
@@ -42,11 +43,7 @@ class Recovery:
             )
         self.state.busy = False
         self.state.activity = "Disconnected — reconnect to resume"
-        self.recovering = False
-        if self.switching:
-            self.switch_failed()
-        self.switching = None
-        self.state.switching = False
+        self.clear_transition_after_failure()
         self.state.touch()
         self.save_drafts(force=True)
 

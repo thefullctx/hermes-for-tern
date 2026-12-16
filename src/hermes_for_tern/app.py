@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import queue
 import os as os
 import shlex as shlex
 import time
@@ -27,6 +26,7 @@ from .recovery_app import Recovery
 from .messages import ImageRef as ImageRef, Message
 from .editor import Draft
 from .images import dropped_image_path
+from .lifecycle import Lifecycle
 from .recovery import RecoveryStore
 from .transcript import markdown as markdown, matches as matches
 from .rpc import Backend
@@ -47,7 +47,7 @@ from .views import (
 DIGITS = "123456789"
 
 
-class App(Attachments, Commands, Sheets, Sessions, Recovery):
+class App(Lifecycle, Attachments, Commands, Sheets, Sessions, Recovery):
     def __init__(self, session, command: list[str], cwd: Path, options: dict):
         self.session = session
         self.command = command
@@ -58,7 +58,7 @@ class App(Attachments, Commands, Sheets, Sessions, Recovery):
         # The session to pick up instead of starting one: an id or title, or "latest", Hermes's word
         # for the newest (what a bare `-c` continues).
         continued = options.get("continue_last")
-        self.resume: str | None = options.get("resume") or (
+        initial_resume: str | None = options.get("resume") or (
             continued if isinstance(continued, str) else "latest" if continued else None
         )
         self.demo_duration = options.get("demo")
@@ -78,12 +78,9 @@ class App(Attachments, Commands, Sheets, Sessions, Recovery):
         self.asked: dict[Future, str] = {}
         self.completing: Future | None = None
         self.typed = ""  # the draft the command list's cursor was placed for
-        self.switching: str | None = None  # the session `/resume` is picking up in this pane
-        self.held_switch: list[Message] = []
+        self.init_lifecycle(initial_resume)
         self.request_sessions: dict[Future, str] = {}
-        self.recovering = False
         self.recovery_error = False
-        self.restoring: dict | None = None
         self.store: RecoveryStore | None = None
         self.saved_records: list[dict] = []
         self._saved_at = 0.0
@@ -233,9 +230,7 @@ class App(Attachments, Commands, Sheets, Sessions, Recovery):
             )
             self.recovery_error = True
             return
-        self.resume = None if fresh else self.state.stored_session_id
-        self.recovering = not fresh
-        self.recovery_error = False
+        self.begin_reconnect(fresh=fresh)
         self.state.failed = False
         self.state.ready = False
         self.state.questions.clear()
@@ -266,47 +261,6 @@ class App(Attachments, Commands, Sheets, Sessions, Recovery):
         except (OSError, RuntimeError) as exc:
             self.fail(str(exc))
         self.state.touch()
-
-    def read_backend(self) -> None:
-        if not self.backend:
-            return
-        # Bounded draining keeps a flood of tool events from starving the keyboard.
-        for _ in range(200):
-            try:
-                frame = self.backend.events.get_nowait()
-            except queue.Empty:
-                break
-            if "local_error" in frame:
-                self.fail(frame["local_error"])
-            elif frame.get("method") == "event":
-                params = frame.get("params", {})
-                if self.state.failed:
-                    continue
-                if (
-                    params.get("session_id")
-                    and self.state.session_id
-                    and params["session_id"] != self.state.session_id
-                ):
-                    continue
-                kind = params.get("type", "")
-                if kind == "gateway.ready":
-                    self.gateway = params.get("payload") or {}
-                    self.request("client.capabilities", {"server_requests": True})
-                else:
-                    old_question = self.state.clarify()
-                    old_secret = self.state.secret()
-                    busy = self.state.busy
-                    self.state.event(kind, params.get("payload") or {})
-                    if old_question and old_question is not self.state.clarify():
-                        self.answer_draft = Draft()
-                    if old_secret and old_secret is not self.state.secret():
-                        self.secret = Draft()
-                    if kind == "message.complete" and self.delivery is None:
-                        self.inflight = None
-                    if busy and not self.state.busy:
-                        self.send_queued()
-            elif "method" in frame and "id" in frame and not self.state.failed:
-                self.server_request(frame)
 
     def check_requests(self) -> None:
         batch, self.pending = self.pending, []
@@ -364,6 +318,7 @@ class App(Attachments, Commands, Sheets, Sessions, Recovery):
                     if not isinstance(result, dict) or not isinstance(result.get("session_id"), str):
                         raise ValueError("Hermes returned an invalid session; no messages were sent.")
                     previous = self.state.session_id if self.switching else None
+                    requested = self.switching
                     held = list(self.held_switch)
                     self.held_switch.clear()
                     recovering = self.recovering
@@ -383,8 +338,7 @@ class App(Attachments, Commands, Sheets, Sessions, Recovery):
                         self.state.switched()
                         self.state.queued = queued
                         self.state.close_sheet()
-                    self.switching = None
-                    self.state.switching = False
+                    self.finish_switch()
                     self.secret = Draft()
                     self.answer_draft = Draft()
                     self.session_ready(
@@ -393,6 +347,7 @@ class App(Attachments, Commands, Sheets, Sessions, Recovery):
                         or result.get("stored_session_id")
                         or result.get("resumed"),
                     )
+                    self.apply_running_state(result)
                     self.state.restore(result.get("messages") or [], result.get("info") or {})
                     if recovering:
                         self.uncertain_work = False
@@ -401,25 +356,25 @@ class App(Attachments, Commands, Sheets, Sessions, Recovery):
                             "notice",
                             "Reconnected. Previous work may already have run; no prompt was resent. Review paused messages before continuing.",
                         )
-                    self.recovering = False
+                    self.finish_reconnect()
                     if previous and previous != self.state.session_id:
                         self.request("session.close", {"session_id": previous})
                     if self.restoring:
                         self.apply_restored()
+                    self.flush_transition_frames()
+                    surviving = bool(self.state.queued)
                     for message in held:
-                        self.state.queue(Message(message.text, message.images, self.state.stored_session_id))
-                    if not recovering and self.state.queued:
-                        self.state.queued = [
-                            Message(message.text, message.images, self.state.stored_session_id)
-                            for message in self.state.queued
-                        ]
-                    if held:
+                        self.state.queue(message)
+                    self.canonicalize_destinations(requested)
+                    if held and not surviving:
                         self.continue_queue()
                     self.save_drafts(force=True)
                 elif method == "session.list":
                     self.state.listed(result.get("sessions") or [])
                 elif method == "session.create":
                     self.session_ready(result, stored=result.get("stored_session_id"))
+                    self.apply_running_state(result)
+                    self.flush_transition_frames()
                     if self.demo_duration is None:
                         self.request("session.list", self.profiled(limit=SESSIONS))
                     if self.demo_duration is not None:
@@ -480,6 +435,8 @@ class App(Attachments, Commands, Sheets, Sessions, Recovery):
         rid, method, params = str(frame["id"]), frame["method"], frame.get("params") or {}
         if params.get("session_id") != self.state.session_id:
             self.backend.answer(rid, error={"code": -32601, "message": "Session is not displayed here"})
+        elif rid in self.state.questions and self.state.questions[rid].params == params:
+            return  # duplicate delivery of the same pending question
         elif method in ("approval", "clarify"):
             if method == "clarify" and not params.get("questions"):
                 self.backend.answer(rid, {"answers": {}})
