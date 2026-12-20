@@ -32,7 +32,7 @@ Streamed text is released at an even pace however bursty the model's output, beh
 caret, and is written in gold ink that dries: the newest words appear in gold and settle into the
 text color within about half a second. A gold thread runs down the gutter through a turn's steps,
 gold while Hermes works and resting as a hairline afterwards. A finished
-turn closes with `☤ delivered · time · tokens · rate`, a line a gold front writes on before it dries, and
+turn closes with `☤ delivered · time · this turn's tokens · Hermes's measured rate`, a line a gold front writes on before it dries, and
 Hermes signs it with the wordmark's H, whose ink dries to faint when the next turn begins; turns
 longer than a minute also release a few sparks from the `☤`. A running tool's `●` breathes and the dots of
 its leader march toward its live timer; when it finishes, the `●` pops into its outcome color and

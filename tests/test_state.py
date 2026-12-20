@@ -177,9 +177,9 @@ def test_a_completed_turn_is_signed_with_its_time_and_tokens_but_a_stopped_one_i
     state = Conversation()
     state.begin("hello")
     state.turn_started -= 75
-    state.event("message.complete", {"text": "Hi", "usage": {"total": 12480}})
+    state.event("message.complete", {"text": "Hi", "usage": {"total": 12480, "avg_tps": 41.6}})
     assert state.rows[-1].kind == "delivered"
-    assert state.rows[-1].text == "delivered · 1m 15s · 12.5K tokens · 166 tok/s"
+    assert state.rows[-1].text == "delivered · 1m 15s · 12.5K tokens · 42 tok/s"
     state.begin("again")
     state.event("message.complete", {"status": "interrupted"})
     assert state.rows[-1].kind == "notice"

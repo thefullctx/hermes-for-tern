@@ -29,7 +29,7 @@ from .images import dropped_image_path
 from .lifecycle import Lifecycle
 from .recovery import RecoveryStore
 from .transcript import markdown as markdown, matches as matches
-from .rpc import Backend
+from .rpc import Backend, RpcError
 from .state import SECRET_METHODS, TAIL, Conversation, Question, hermes_effort
 from .design import CSS, DARK, LIGHT, send_assets
 from .views import (
@@ -39,9 +39,17 @@ from .views import (
     sheet_rows as sheet_rows,
     slash_open as slash_open,
     slash_rows as slash_rows,
+    row_id,
     slash_typed as slash_typed,
     view,
 )
+
+
+def is_command(text: str) -> bool:
+    """A leading `/word` is a command; a second slash in it (`/usr/local`) makes it a path, so prose."""
+    first = text.split(maxsplit=1)[:1]
+    return bool(first) and first[0].startswith("/") and "/" not in first[0][1:]
+
 
 # Keys that pick a question's choice, in the order the card shows them.
 DIGITS = "123456789"
@@ -77,6 +85,9 @@ class App(Lifecycle, Attachments, Commands, Sheets, Sessions, Recovery):
         # What each in-flight slash request was for: the draft a completion answers, or the command.
         self.asked: dict[Future, str] = {}
         self.completing: Future | None = None
+        # The model each in-flight switch asked for; other settings share `config.set`.
+        self.model_asks: dict[Future, str] = {}
+        self.reveal: str | None = None  # the row a search landed on, until it has been drawn
         self.typed = ""  # the draft the command list's cursor was placed for
         self.init_lifecycle(initial_resume)
         self.request_sessions: dict[Future, str] = {}
@@ -212,6 +223,12 @@ class App(Lifecycle, Attachments, Commands, Sheets, Sessions, Recovery):
                 self.image_path if self.image_path_open else None,
             )
         )
+        if self.reveal:
+            # A row outside the drawn window only exists once this frame has been sent.
+            node = row_id(self.state, self.reveal)
+            self.reveal = None
+            if node:
+                self.surface.reveal(node, "start")
         if self.backend:
             for rid in self._ack_approvals:
                 question = self.state.questions.get(rid)
@@ -224,12 +241,19 @@ class App(Lifecycle, Attachments, Commands, Sheets, Sessions, Recovery):
     def reconnect(self, *, fresh: bool = False) -> None:
         if self.state.connection in ("connecting", "recovering") and not self.state.failed:
             return
-        if not fresh and not self.state.stored_session_id and self.state.rows:
+        # A launch that never reached a session has nothing to lose: it is simply tried again.
+        if not fresh and not self.state.stored_session_id and self.state.session_id:
             self.state.add(
                 "notice", "There is no stored session to resume. Choose Start new session to keep your draft."
             )
             self.recovery_error = True
             return
+        if self.inflight:
+            # The old connection may have taken it; only you can tell whether to send it again.
+            self.state.held_message, self.inflight = self.inflight, None
+            self.state.held_uncertain = True
+            self.delivery = None
+            self.state.image_preparing = False
         self.begin_reconnect(fresh=fresh)
         self.state.failed = False
         self.state.ready = False
@@ -249,6 +273,7 @@ class App(Lifecycle, Attachments, Commands, Sheets, Sessions, Recovery):
         self.pending.clear()
         self.request_sessions.clear()
         self.asked.clear()
+        self.model_asks.clear()
         self.completing = None
         self.gateway = {}
         self.start_deadline = time.monotonic() + 60
@@ -298,6 +323,7 @@ class App(Lifecycle, Attachments, Commands, Sheets, Sessions, Recovery):
                 remaining.append((method, future, deadline))
                 continue
             self.request_sessions.pop(future, None)
+            model_asked = self.model_asks.pop(future, None)
             try:
                 result = future.result()
                 if method == "client.capabilities":
@@ -389,7 +415,12 @@ class App(Lifecycle, Attachments, Commands, Sheets, Sessions, Recovery):
                     self.state.models = result
                     self.state.touch()
                 elif method == "config.set":
-                    self.model_set(result)
+                    if model_asked is not None:
+                        self.model_set(result, model_asked)
+                    elif result.get("warning"):
+                        self.state.add("notice", str(result["warning"]))
+                elif method == "prompt.submit" and future is self.prompt:
+                    self.inflight = None  # Hermes has it, and keeps it in the session's history
                 elif method == "session.title":
                     if result.get("title"):
                         self.state.title = str(result["title"])
@@ -412,6 +443,7 @@ class App(Lifecycle, Attachments, Commands, Sheets, Sessions, Recovery):
                 elif method in ("slash.exec", "command.dispatch"):
                     command = self.asked.pop(future, "")
                     self.state.add("notice", f"{command.split(' ')[0]}: {exc}")
+                    self.keep_command(command)
                 elif method == "session.resume" and self.switching:
                     self.state.add("notice", f"Could not resume {self.switching!r}: {exc}")
                     self.switch_failed()
@@ -427,19 +459,33 @@ class App(Lifecycle, Attachments, Commands, Sheets, Sessions, Recovery):
                         self.state.queue_paused = True
                         self.state.busy = False
                         self.state.activity = "Ready"
+                        if future is self.prompt:
+                            self.keep_prompt(uncertain=not isinstance(exc, RpcError))
         # Requests scheduled by the handlers above must survive this iteration.
         self.pending = remaining + self.pending
 
-    def server_request(self, frame: dict) -> None:
+    def reply(self, rid: str, result: dict | None = None, *, error: dict | None = None) -> bool:
+        """Answer Hermes's request. False when the backend is already gone: its disconnect, which
+        is on its way, withdraws the question, so nothing here may claim it was answered."""
         assert self.backend
+        try:
+            if error:
+                self.backend.answer(rid, error=error)
+            else:
+                self.backend.answer(rid, result)
+        except (OSError, ValueError):
+            return False
+        return True
+
+    def server_request(self, frame: dict) -> None:
         rid, method, params = str(frame["id"]), frame["method"], frame.get("params") or {}
         if params.get("session_id") != self.state.session_id:
-            self.backend.answer(rid, error={"code": -32601, "message": "Session is not displayed here"})
+            self.reply(rid, error={"code": -32601, "message": "Session is not displayed here"})
         elif rid in self.state.questions and self.state.questions[rid].params == params:
             return  # duplicate delivery of the same pending question
         elif method in ("approval", "clarify"):
             if method == "clarify" and not params.get("questions"):
-                self.backend.answer(rid, {"answers": {}})
+                self.reply(rid, {"answers": {}})
                 return
             self.state.questions[rid] = Question(rid, method, params)
             if method == "approval":
@@ -453,17 +499,17 @@ class App(Lifecycle, Attachments, Commands, Sheets, Sessions, Recovery):
             if self.surface:
                 self.surface.focus("dock.composer")
         else:
-            self.backend.answer(
+            self.reply(
                 rid, error={"code": -32601, "message": f"{method} is not supported by Hermes for Tern yet"}
             )
             self.state.add("notice", f"This frontend does not support {method} yet.")
 
     def approve(self, rid: str, choice: str) -> None:
-        assert self.backend
         question = self.state.questions.get(rid)
         if not question or choice not in (question.params.get("choices") or ["deny"]):
             return
-        self.backend.answer(rid, {"choice": choice})
+        if not self.reply(rid, {"choice": choice}):
+            return
         self.state.questions.pop(rid, None)
         self.state.add("notice", "Permission denied" if choice == "deny" else "Permission granted")
 
@@ -483,8 +529,7 @@ class App(Lifecycle, Attachments, Commands, Sheets, Sessions, Recovery):
             )
 
     def answer_secret(self, question: Question, value: str) -> None:
-        assert self.backend
-        self.backend.answer(question.rid, {"value": value})
+        self.reply(question.rid, {"value": value})
         self.state.questions.pop(question.rid, None)
         # The answer is Hermes's the moment it is sent; keep no copy of it here.
         self.secret = Draft()
@@ -496,13 +541,12 @@ class App(Lifecycle, Attachments, Commands, Sheets, Sessions, Recovery):
             self.answer_question(question, None)
 
     def answer_question(self, question: Question, answer: str | None) -> None:
-        assert self.backend
         question.answers[question.current["qid"]] = answer
         question.index += 1
         question.selected.clear()
         self.answer_draft = Draft()
         if question.index >= len(question.params["questions"]):
-            self.backend.answer(question.rid, {"answers": question.answers})
+            self.reply(question.rid, {"answers": question.answers})
             self.state.questions.pop(question.rid, None)
         self.state.touch()
 
@@ -618,6 +662,8 @@ class App(Lifecycle, Attachments, Commands, Sheets, Sessions, Recovery):
             answer = self.answer_draft.text if text is None else text
             if answer.strip():
                 self.answer_question(question, answer)
+            elif question.current.get("multi_select") and question.selected:
+                self.choose(question.rid, None)
             return
         if self.state.image_loading:
             self.state.add("notice", "Wait for the image to finish importing before sending.")
@@ -632,7 +678,7 @@ class App(Lifecycle, Attachments, Commands, Sheets, Sessions, Recovery):
             self.draft = Draft(text, len(text))
             if self.import_dropped_image():
                 return
-        if text.strip().startswith("/"):
+        if is_command(text):
             # Consume the command first: /recover may replace it with a restored draft.
             self.draft = Draft()
             self.run_command(text.strip())
@@ -679,19 +725,30 @@ class App(Lifecycle, Attachments, Commands, Sheets, Sessions, Recovery):
         self.save_drafts(force=True)
 
     def choose_by_key(self, item) -> bool:
-        """A pending question answers to the keyboard: digits pick, Enter takes the likely one,
-        Esc denies. Returns True when the key was a choice and so must not reach the draft."""
-        if item.ctrl or item.alt or item.meta:
+        """A pending question answers to the keyboard: digits pick, Enter allows once, Esc denies.
+        Digits and Enter belong to the message once one is started, so a permission is never
+        granted by typing. Returns True when the key was a choice and must not reach the draft."""
+        if item.ctrl or item.alt or item.meta or self.state.secret():
             return False
         approval = self.state.approval()
         if approval is not None:
             choices = approval.params.get("choices") or ["deny"]
+            if item.name == "escape" and "deny" in choices:
+                self.approve(approval.rid, "deny")
+                return True
+            composing = (
+                self.answer_draft.text
+                if self.state.clarify()
+                else self.draft.text.strip() or self.state.draft_images
+            )
+            if composing:
+                return False
             if item.name in DIGITS and DIGITS.index(item.name) < len(choices):
                 self.approve(approval.rid, choices[DIGITS.index(item.name)])
-            elif item.name == "enter":
-                self.approve(approval.rid, "once" if "once" in choices else choices[0])
-            elif item.name == "escape":
-                self.approve(approval.rid, "deny" if "deny" in choices else choices[-1])
+            elif item.name == "enter" and not item.shift:
+                # Anything broader than this one command takes a deliberate digit or click.
+                if "once" in choices:
+                    self.approve(approval.rid, "once")
             else:
                 return False
             return True

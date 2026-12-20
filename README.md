@@ -136,7 +136,8 @@ cleanup, and export details.
 
 On a disconnect, choose **Reconnect and resume** or type `/reconnect`. Your draft and queue stay
 available. Previously submitted work may already have changed files; it is never automatically
-resent. If resume fails, retry or explicitly choose **Start new session**. Queued messages remain
+resent. A message Hermes refused returns to the composer; one it never acknowledged is kept for review.
+If resume fails, retry or explicitly choose **Start new session**. Queued messages remain
 paused until you choose **Continue queue** (`/queue-continue`); **Discard queue** (`/queue-discard`)
 removes only queued messages.
 
@@ -157,7 +158,7 @@ output; cleared/unloaded history and output Hermes did not store cannot be recon
 
 | Key | Action |
 | --- | --- |
-| Enter | Send a prompt, answer a clarification, allow once on a pending approval, or switch model with the sheet open |
+| Enter | Send a prompt, answer a clarification, continue a multi-choice question, allow once on a pending approval, or switch model with the sheet open |
 | 1–9 | Pick the choice shown on an approval or clarification card |
 | Shift+Enter / Alt+Enter | Insert a newline |
 | Ctrl+C | Stop an active turn, or clear the draft; a second Ctrl+C within two seconds exits, so a stray press never does |
@@ -170,11 +171,14 @@ output; cleared/unloaded history and output Hermes did not store cannot be recon
 
 The composer stays editable while Hermes works: `Enter` holds your message and sends it the moment
 the turn ends, rather than discarding it. Digits only pick a clarification option while the answer box
-is still empty, so typing a number into a free-text answer types a number.
+is still empty, so typing a number into a free-text answer types a number. Approvals work the same way:
+once you have started a message, digits and `Enter` belong to it, and the card's buttons and Escape
+still answer. `Enter` only ever allows once; anything broader takes its digit or a click.
 
 `/model`, `/btw`, `/bg`, `/name` (also `/title`), `/resume` (also `/sessions`), `/cost`, `/doctor`, `/clear`, `/stop`, `/help` and
 `/quit` (also `/exit`) are answered in the pane; every other slash command goes to Hermes, which runs
-it or says it does not know it. Nothing typed after a `/` is sent to the model as a message.
+it or says it does not know it. A command that is refused returns to the composer. A message that
+starts with a path, such as `/usr/local/bin`, is sent as a message. Nothing else typed after a `/` is sent to the model as a message.
 
 ## Restore the original command
 

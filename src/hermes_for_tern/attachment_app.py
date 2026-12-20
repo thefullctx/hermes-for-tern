@@ -30,6 +30,7 @@ class Attachments:
         self.image_path_open = False
         self.delivery: ImageDelivery | None = None
         self.inflight: Message | None = None
+        self.prompt: Future | None = None  # the text prompt `inflight` waits on
 
     def register_image(self, image: ImageRef) -> None:
         try:
@@ -186,14 +187,28 @@ class Attachments:
         self.state.last_message = message
         self.state.last_prompt = message.prompt
         self.state.rows[-1].images = message.images
+        self.inflight = message
         if message.images:
-            self.inflight = message
             self.state.image_preparing = True
             self.state.activity = "Preparing images"
             self.save_drafts(force=True)
             self.delivery = ImageDelivery(self.backend, self.state.session_id, message, self.image_store)
         else:
-            self.request("prompt.submit", self.scoped(text=message.text))
+            self.prompt = self.request("prompt.submit", self.scoped(text=message.text))
+
+    def keep_prompt(self, *, uncertain: bool) -> None:
+        """A prompt Hermes did not take goes back to the composer, or waits beside a newer draft.
+        One that may have arrived before the connection broke is always left for review."""
+        message, self.inflight = self.inflight, None
+        if message is None:
+            return
+        if uncertain or self.draft.text or self.state.draft_images or self.state.image_loading:
+            self.state.held_message = message
+            self.state.held_uncertain = uncertain
+        else:
+            self.draft = Draft(message.text, len(message.text))
+        self.state.touch()
+        self.save_drafts(force=True)
 
     def attachment_action(self, action: str) -> None:
         if action == "image-path":

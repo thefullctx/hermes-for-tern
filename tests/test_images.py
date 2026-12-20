@@ -489,7 +489,8 @@ def test_completion_before_submit_ack_cannot_drain_queue_early(store):
     assert instance.inflight is not None
     resolve(instance.backend, {"status": "streaming"})
     instance.poll_images()
-    assert not instance.state.queued and instance.inflight is None
+    # The image message is settled; what is in flight now is the follow-up it released.
+    assert not instance.state.queued and instance.inflight.text == "followup"
     assert instance.backend.requests[-1][:2] == ("prompt.submit", {"session_id": "live", "text": "followup"})
 
 
