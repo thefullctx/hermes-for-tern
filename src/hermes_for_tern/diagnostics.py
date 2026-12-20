@@ -82,7 +82,7 @@ def diagnose(cwd: Path, *, surface_caps=None) -> list[str]:
         target = config.get("target")
         if target:
             path = Path(target)
-            if not launcher.launcher_matches(path):
+            if not launcher.launcher_matches(path, config):
                 lines.append(
                     "FAIL managed launcher differs from this installation. Inspect it before reinstalling."
                 )

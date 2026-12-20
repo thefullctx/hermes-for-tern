@@ -1,3 +1,3 @@
 """Hermes Agent, rendered through Tern's Surface Protocol."""
 
-__version__ = "0.1.3"
+__version__ = "0.1.4"

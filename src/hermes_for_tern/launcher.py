@@ -77,10 +77,33 @@ def launcher_body(interpreter: str | None = None) -> str:
     )
 
 
-def launcher_matches(path: Path) -> bool:
+def tool_command() -> str | None:
+    """This program's own command when `uv tool install` set it up. Its folder stays the same across
+    `uv tool upgrade`, even when the Python inside it changes."""
+    prefix = Path(sys.prefix)
+    command = prefix / "bin" / "hermes-for-tern"
+    return str(command) if (prefix / "uv-receipt.toml").is_file() and command.is_file() else None
+
+
+def tool_body(command: str, original: str) -> str:
+    """`uv tool uninstall` knows nothing of this wrapper, so it starts plain Hermes once the tool is gone."""
+    tool, hermes = shlex.quote(command), shlex.quote(original)
+    return f'#!/bin/sh\n{MARKER}\n[ -x {tool} ] || exec {hermes} "$@"\nexec {tool} "$@"\n'
+
+
+def temporary() -> bool:
+    """`uvx` runs from uv's cache, which any cleanup may empty. A checkout's own .venv carries the same
+    tag, so only the folders above the environment count."""
+    return any((parent / "CACHEDIR.TAG").is_file() for parent in Path(sys.prefix).parents)
+
+
+def launcher_matches(path: Path, config: dict | None = None) -> bool:
     """Accept same-environment interpreter aliases, while requiring the exact wrapper shell text."""
     try:
         content = path.read_text()
+        tool, original = tool_command(), (config or {}).get("original")
+        if tool and original and content == tool_body(tool, original):
+            return True
         lines = content.splitlines()
         if len(lines) != 3 or lines[:2] != ["#!/bin/sh", MARKER]:
             return False
@@ -102,7 +125,11 @@ def launcher_matches(path: Path) -> bool:
 def install(target: Path | None = None, backend: list[str] | None = None) -> None:
     config = settings()
     if config:
-        raise RuntimeError("A launcher is already installed. Uninstall it before reinstalling.")
+        raise RuntimeError("A launcher is already installed. Run `hermes --uninstall`, then install again.")
+    if temporary():
+        raise RuntimeError(
+            "This is a temporary copy that uv may delete. Use `uv tool install` first, as the README shows."
+        )
     original = Path(shutil.which("hermes") or "")
     if not original.is_file():
         raise RuntimeError("Install Hermes Agent first.")
@@ -116,7 +143,8 @@ def install(target: Path | None = None, backend: list[str] | None = None) -> Non
         raise RuntimeError(f"Refusing to replace an unrelated file: {target}")
     replacing = target == original.absolute()
     fallback = str(backup if replacing else original.absolute())
-    body = launcher_body()
+    tool = tool_command()
+    body = tool_body(tool, fallback) if tool else launcher_body()
     path = settings_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     if replacing:
@@ -152,8 +180,11 @@ def uninstall() -> None:
     if not config:
         raise RuntimeError("No managed launcher is installed.")
     target = Path(config["target"])
-    if not launcher_matches(target):
-        raise RuntimeError("The launcher has changed since installation; refusing to overwrite it.")
+    if not launcher_matches(target, config):
+        raise RuntimeError(
+            "The launcher has changed since installation, or another copy of this program installed it; "
+            "refusing to overwrite it. `hermes --uninstall` uses the copy that installed it."
+        )
     original = Path(config["original"])
     if config["replaced"] and not original.exists():
         raise RuntimeError("Original launcher backup is missing; leaving the managed launcher in place.")

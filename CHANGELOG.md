@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.1.4 — 2026-12-20
+
 ### Features
 
 - Correct Hermes while it works, without stopping it: press **Send now** on a waiting message, or type
@@ -13,6 +15,8 @@
 - Take back the last turn with **Undo** beside "Delivered", or `/undo`. Your message returns to the composer.
   With Hermes's checkpoints on, you can then review what changed on disk and restore it; files you edited
   yourself are kept.
+- Install without a checkout: `uv tool install git+https://github.com/thefullctx/hermes-for-tern`, then
+  `hermes-for-tern --install`. `uv tool upgrade hermes-for-tern` updates it.
 - Press ↑ in an empty composer to bring back your last message. ↑ and ↓ now also move between the lines of
   a draft.
 
