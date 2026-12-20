@@ -68,6 +68,10 @@
   runs it (`/steer`, `/btw`, `/bg` and `/name` wait for their argument instead), and Escape puts it away. Commands
   that would swap the session out from under the pane, or that drive Hermes's own terminal display,
   are left out; a slash mid-draft stays a slash.
+- Typing `@` lists the project's files and folders above the composer (`complete.path`), and each letter
+  narrows it. ↑/↓ move, Tab or Enter inserts, Escape puts it away. A folder opens in place; its first row
+  uses the whole folder. `@diff` and `@staged` add your changes. Names with spaces are quoted, so Hermes
+  reads them whole. Remote and sandboxed sessions list no files.
 - The thinking effort beside the model name: seven levels from `off` to `max`, stepped by pressing
   it, with the new level floating above the composer under a lamp. It sends
   `config.set` with `key: "reasoning"` and follows the level Hermes echoes back in `session.info`.

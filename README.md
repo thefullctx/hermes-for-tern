@@ -181,6 +181,8 @@ still answer. `Enter` only ever allows once; anything broader takes its digit or
 it or says it does not know it. A command that is refused returns to the composer. A message that
 starts with a path, such as `/usr/local/bin`, is sent as a message. Nothing else typed after a `/` is sent to the model as a message.
 
+Type `@` to point Hermes at a file or folder: pick one from the list with ↑/↓ and `Tab` or `Enter`.
+
 ## Restore the original command
 
 ```sh

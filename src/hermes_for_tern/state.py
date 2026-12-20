@@ -264,6 +264,17 @@ class Slash:
 
 
 @dataclass
+class Paths:
+    """The composer's list of files, for the `@` word at the cursor (see path_views)."""
+
+    word: str = ""  # the word the highlighted row was placed for
+    answered: str = ""  # the word Hermes's `items` complete
+    items: list[dict] = field(default_factory=list)
+    cursor: int = 0
+    put_away: str | None = None  # the word Escape, or a finished choice, hid the list for
+
+
+@dataclass
 class Watch:
     """One delegated child, watched: its live transcript, and the line being steered to it."""
 
@@ -340,6 +351,7 @@ class Conversation:
         self.watch: Watch | None = None
         # The composer's live command list, while a `/command` is being typed.
         self.slash = Slash()
+        self.paths = Paths()
 
     def touch(self) -> None:
         self.revision += 1
@@ -910,6 +922,7 @@ class Conversation:
         self.questions.clear()
         self.queued.clear()
         self.steering = None
+        self.paths = Paths()
         self.search_query = ""
         self.search_index = 0
         self.watch = None

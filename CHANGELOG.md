@@ -6,6 +6,7 @@
 
 - Correct Hermes while it works, without stopping it: press **Send now** on a waiting message, or type
   `/steer <text>`.
+- Point at a file or folder: type `@` and pick it from the list. `@diff` and `@staged` add your changes.
 
 ## 0.1.3 — 2026-12-20
 

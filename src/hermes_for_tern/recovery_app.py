@@ -6,7 +6,7 @@ import time
 
 from .editor import Draft
 from .messages import ImageRef, Message
-from .rpc import RpcError
+from .rpc import RpcError, unsupported
 from .transcript import matches
 
 
@@ -204,11 +204,10 @@ class Recovery:
         elif not held:
             pass
         elif isinstance(error, RpcError):
-            unknown = error.code == -32601 or str(error) in ("invalid_params", "unknown_method")
             self.state.add(
                 "notice",
                 "This Hermes cannot take a message while it works. Yours is still queued."
-                if unknown
+                if unsupported(error)
                 else f"Hermes could not take that message now ({error}). It is still queued.",
             )
         elif not undelivered:

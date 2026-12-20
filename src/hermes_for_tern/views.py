@@ -13,6 +13,7 @@ from tern_sdk import ui
 # Preserve existing component imports while their implementations live in focused modules.
 from .lettering import CONTINUE, LINE, WORDS
 from .view_helpers import button as button, pressable
+from .path_views import path_list, path_open
 from .slash_views import (
     COMMAND_ROWS as COMMAND_ROWS,
     ALIASES as ALIASES,
@@ -381,6 +382,7 @@ def view(
     action: Callable | None = None,
     image_path: Draft | None = None,
     send_now: Callable | None = None,
+    files: Callable | None = None,
 ) -> dict:
     assets = assets or {}
     action = action or (lambda _: None)
@@ -544,7 +546,7 @@ def view(
                     gap="sm",
                 )
             )
-        dock.append(slash_list(state, draft, commands))
+        dock.append(slash_list(state, draft, commands) or path_list(state, draft, files))
     dock.append(
         ui.editor(
             mask(active_draft.text) if secret_ask else active_draft.text,
@@ -736,7 +738,10 @@ def view(
                 class_="hft-welcome-stage"
                 + (
                     " hft-tucked"
-                    if slash_open(state, draft) or state.draft_images or image_path is not None
+                    if slash_open(state, draft)
+                    or path_open(state, draft)
+                    or state.draft_images
+                    or image_path is not None
                     else ""
                 ),
                 role="stage",
