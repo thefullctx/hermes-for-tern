@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.1.4 — 2026-12-20
+
 ### Features
 
 - Correct Hermes while it works, without stopping it: press **Send now** on a waiting message, or type
