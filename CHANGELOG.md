@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.1.3 — 2026-12-20
+
 ### New look
 
 - Hermes is now drawn as a chat instead of a console: your messages are bubbles, replies sit under
@@ -23,10 +25,10 @@
 - Keep text prompts that did not go through: a refused prompt returns to the composer, and one
   Hermes never acknowledged before a disconnect is retained for review, as image messages already were.
 - Send messages that start with a path as messages, and return refused commands to the composer.
-- Let `/model <name>` confirm an expensive model, and let the effort ring change without closing an
-  open sheet. Filtering while a model is being confirmed starts a new choice.
+- Let `/model <name>` confirm an expensive model, and let the thinking effort change without closing
+  an open sheet. Filtering while a model is being confirmed starts a new choice.
 - Continue a multi-choice question with Enter once something is picked.
-- Time turns Hermes starts by itself from their own start, and clear finished errands between turns.
+- Time turns Hermes starts by itself from their own start, and clear finished to-dos between turns.
 - Show the tokens each turn used instead of the session's running total, with the writing rate Hermes
   measures. `/cost` now shows the cost Hermes reports, and `/clear` keeps the session's usage.
 - Scroll `/find` to each match.
