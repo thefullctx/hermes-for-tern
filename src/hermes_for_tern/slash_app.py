@@ -120,11 +120,13 @@ class Commands:
             found = matches(self.state)
             if found:
                 found[0].collapsed = False
+                self.reveal = found[0].key
             self.state.touch()
         elif name == "/export":
             self.export_transcript(rest.strip())
         elif self.switching and name not in ("/quit", "/exit", "/doctor", "/stop"):
             self.state.add("notice", "Wait for the session switch before running this command.")
+            self.keep_command(text)
         elif text in ("/quit", "/exit"):
             self.exit = True
         elif text == "/model":
@@ -166,9 +168,18 @@ class Commands:
         `command.dispatch` (see command_result). Hermes refuses what may not run mid-turn itself."""
         if not self.backend or not self.state.session_id:
             self.state.add("notice", f"{text.split(' ')[0]} needs Hermes, which is still starting.")
+            self.keep_command(text)
             return
         future = self.request("slash.exec", self.scoped(command=text[1:]))
         self.asked[future] = text
+
+    def keep_command(self, text: str) -> None:
+        """A command that did not run goes back to the composer, unless something newer is there."""
+        if text and not self.draft.text:
+            self.draft = Draft(text, len(text))
+            # It is there to be corrected or sent again, not to reopen the command list.
+            self.state.slash.put_away = text
+            self.state.touch()
 
     def dispatch(self, text: str) -> None:
         name, _, arg = text[1:].partition(" ")
@@ -187,7 +198,7 @@ class Commands:
                 self.state.add("notice", str(result["notice"]))
             message = str(result.get("message") or "").strip()
             if message:
-                self.send_command(message, str(result.get("display") or "").strip() or text)
+                self.send_command(message, str(result.get("display") or "").strip() or text, text)
         elif kind == "prefill":
             if result.get("notice"):
                 self.state.add("notice", str(result["notice"]))
@@ -210,22 +221,26 @@ class Commands:
         else:
             self.state.add("command", output, name=name)
 
-    def send_command(self, message: str, shown: str) -> None:
+    def send_command(self, message: str, shown: str, command: str) -> None:
         """Send what a command expanded to, showing the command as it was typed rather than the
         expansion, which is written for the model."""
         if not self.state.ready or self.state.failed or self.switching:
             self.state.add("notice", "Reconnect or finish switching sessions before sending this command.")
+            self.keep_command(command)
             return
         if self.state.held_message:
             self.state.add("notice", "Restore or discard the retained message before sending this command.")
+            self.keep_command(command)
             return
         if self.state.busy:
             self.state.add("notice", f"{shown.split(' ')[0]} can run when this turn ends.")
+            self.keep_command(command)
             return
         self.state.begin(shown)
         self.state.last_prompt = message
         self.state.last_message = Message(message)
-        self.request("prompt.submit", self.scoped(text=message))
+        self.inflight = Message(command)
+        self.prompt = self.request("prompt.submit", self.scoped(text=message))
 
     def rename_session(self, title: str) -> None:
         """Name this session; Hermes owns the title and echoes it back on `session.title`."""

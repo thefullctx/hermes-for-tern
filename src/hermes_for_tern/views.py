@@ -139,6 +139,23 @@ def working(state: Conversation, label: str, assets: dict[str, str] | None = Non
     )
 
 
+def grouped(state: Conversation) -> list[tuple[str, list[Row]]]:
+    """Each turn is its own column, so a gold thread can run down its gutter."""
+    turns: list[tuple[str, list[Row]]] = []
+    for row in state.rows:
+        if row.visible or row.kind in ("tool", "errands"):
+            if row.kind == "user" or not turns:
+                turns.append((row.key, []))
+            turns[-1][1].append(row)
+    return turns
+
+
+def row_id(state: Conversation, key: str) -> str | None:
+    """The node a transcript row is drawn as."""
+    turn = next((turn for turn, rows in grouped(state) if any(row.key == key for row in rows)), None)
+    return f"main.canvas.{turn}.{key}" if turn else None
+
+
 def view(
     state: Conversation,
     draft: Draft,
@@ -165,13 +182,7 @@ def view(
     assets = assets or {}
     action = action or (lambda _: None)
     model_name = str(state.info.get("model") or "Connecting…")
-    # Each turn is its own column, so a gold thread can run down its gutter.
-    turns: list[tuple[str, list[Row]]] = []
-    for row in state.rows:
-        if row.visible or row.kind in ("tool", "errands"):
-            if row.kind == "user" or not turns:
-                turns.append((row.key, []))
-            turns[-1][1].append(row)
+    turns = grouped(state)
     found = matches(state)
     selected = found[state.search_index % len(found)] if found else None
     start = max(0, len(turns) - MAX_TURNS)

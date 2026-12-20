@@ -65,15 +65,15 @@ def ring_effort(value: str) -> str:
     return value if value in EFFORTS else "max"
 
 
-def delivered(seconds: float, usage: dict) -> str:
-    """The quiet line that closes a turn: how long it took and what it used."""
+def delivered(seconds: float, tokens: int | None = None, pace: float | None = None) -> str:
+    """The quiet line that closes a turn: how long it took, the tokens it used, and how fast Hermes
+    measured the model writing."""
     took = f"{seconds:.1f}s" if seconds < 60 else f"{int(seconds // 60)}m {int(seconds % 60):02d}s"
-    tokens = usage.get("total")
-    if isinstance(tokens, int) and tokens:
+    if tokens:
         count = f"{tokens / 1000:.1f}K tokens" if tokens >= 1000 else f"{tokens} tokens"
-        # A rate over a sub-second turn would be noise pretending to be a measurement.
-        pace = f" · {tokens / seconds:.0f} tok/s" if seconds >= 1.0 else ""
-        return f"delivered · {took} · {count}{pace}"
+        # Hermes times its own model calls; tokens over the whole turn would count tool time.
+        rate = f" · {pace:.0f} tok/s" if pace else ""
+        return f"delivered · {took} · {count}{rate}"
     return f"delivered · {took}"
 
 
@@ -299,7 +299,8 @@ class Conversation:
         self.search_query = ""
         self.search_index = 0
         self.activity = "Connecting to Hermes"
-        self.usage: dict = {}
+        self.usage: dict = {}  # the session's running totals, as Hermes last reported them
+        self._turn_base: int | None = 0  # its token total when this turn began; None when unknown
         self._counter = 0
         self._assistant: Row | None = None
         self._turn_assistants: list[Row] = []
@@ -374,15 +375,33 @@ class Conversation:
     def begin(self, text: str) -> None:
         self.last_prompt = text
         self.add("user", text)
+        self.open_turn()
+        self.activity = "Thinking"
+        self.touch()
+
+    def open_turn(self) -> None:
+        """A turn begins, from your prompt or on Hermes's own account: nothing of the last one
+        carries into its clock, its replies, its tokens or its errands."""
         self._assistant = None
         self._turn_assistants = []
         self._errands = None
         self._thought = None
+        if all(item.get("status") in ("completed", "cancelled") for item in self.todos):
+            self.todos = []
+        if not self.queued:
+            self.queue_paused = False  # a pause protects held messages; with none it is over
+        total = self.usage.get("total")
+        self._turn_base = total if isinstance(total, int) else (None if self.resumed else 0)
         self.busy = True
-        self.activity = "Thinking"
         self.turn_started = time.monotonic()
         self.heard = self.turn_started
-        self.touch()
+
+    def turn_tokens(self) -> int | None:
+        """What this turn used: Hermes reports only the session's running total."""
+        total = self.usage.get("total")
+        if not isinstance(total, int) or self._turn_base is None:
+            return None
+        return max(0, total - self._turn_base)
 
     def queue(self, text: str | Message) -> bool:
         """Hold a follow-up to send the moment the turn ends: you think of it while Hermes works."""
@@ -415,16 +434,16 @@ class Conversation:
         self._turn_assistants.clear()
         self._errands = None
         self._thought = None
-        self.usage = {}
         self.touch()
 
     def cost(self) -> str:
         """What the session has spent, as far as Hermes reports it."""
         parts = []
-        for key in ("cost", "total_cost"):
+        for key in ("cost_usd", "cost", "total_cost"):
             value = self.usage.get(key)
             if isinstance(value, (int, float)) and not isinstance(value, bool):
                 parts.append(f"${value:.4f}".rstrip("0").rstrip("."))
+                break
         total = self.usage.get("total")
         if isinstance(total, int) and total:
             parts.append(f"{total / 1000:.1f}K tokens" if total >= 1000 else f"{total} tokens")
@@ -553,7 +572,8 @@ class Conversation:
             self.ready = True
             self.activity = "Ready" if not self.busy else self.activity
         elif kind == "message.start":
-            self.busy = True
+            if not self.busy:
+                self.open_turn()
             self.activity = "Writing"
         elif kind == "message.delta":
             delta = str(payload.get("text", ""))
@@ -661,8 +681,10 @@ class Conversation:
             self.usage = payload.get("usage") or self.usage
             if status == "complete" and not failed and self.turn_started is not None:
                 took = time.monotonic() - self.turn_started
-                self.add("delivered", delivered(took, self.usage), duration=took)
-                self.dispatch("turn", "reply delivered", delivered(took, {}).split(" · ", 1)[1], away=True)
+                pace = self.usage.get("avg_tps")
+                pace = pace if isinstance(pace, (int, float)) and not isinstance(pace, bool) else None
+                self.add("delivered", delivered(took, self.turn_tokens(), pace), duration=took)
+                self.dispatch("turn", "reply delivered", delivered(took).split(" · ", 1)[1], away=True)
             elif failed:
                 self.dispatch(
                     "turn",
@@ -880,6 +902,8 @@ class Conversation:
     def switched(self) -> None:
         """Leave this session's transcript behind for another one: nothing of it carries over."""
         self.clear()
+        self.usage = {}
+        self.turn_started = None
         self.questions.clear()
         self.queued.clear()
         self.search_query = ""
@@ -906,6 +930,7 @@ class Conversation:
         if self.sheet:
             self.sheet.query = text
             self.sheet.chosen = ""
+            self.sheet.confirming = False
             self.touch()
 
     def choose_row(self, value: str) -> None:

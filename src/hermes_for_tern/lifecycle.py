@@ -65,8 +65,10 @@ class Lifecycle:
     def begin_reconnect(self, *, fresh: bool) -> None:
         """Detach transition bookkeeping before a replacement backend connects."""
         self.discard_transition_frames()
-        self.resume = None if fresh else self.state.stored_session_id
-        self.recovering = not fresh
+        stored = self.state.stored_session_id
+        # Without a stored session the launch itself is retried, with the session it asked for.
+        self.resume = None if fresh else stored or self.resume
+        self.recovering = not fresh and bool(stored)
         self.recovery_error = False
 
     def finish_reconnect(self) -> None:

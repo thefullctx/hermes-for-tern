@@ -82,14 +82,17 @@ class Sheets:
         params: dict = {"key": "model", "value": value}
         if confirmed:
             params["confirm_expensive_model"] = True
-        self.request("config.set", self.scoped(**params))
+        self.model_asks[self.request("config.set", self.scoped(**params))] = value
 
-    def model_set(self, result: dict) -> None:
+    def model_set(self, result: dict, asked: str = "") -> None:
         """Hermes answered a model switch: either it asks whether the expensive pick is worth it,
         or it holds the pick for the next turn because this one is still running."""
         if result.get("confirm_required"):
-            if self.state.sheet:
-                self.state.sheet.confirming = True
+            if not self.state.sheet or self.state.sheet.kind != "model":
+                # `/model <name>` has no sheet to ask in, so open one on that model.
+                self.model_event("open")
+                self.state.choose_row(asked)
+            self.state.sheet.confirming = True
             self.state.add(
                 "notice",
                 str(result.get("confirm_message") or "Hermes asks whether this model is worth it."),

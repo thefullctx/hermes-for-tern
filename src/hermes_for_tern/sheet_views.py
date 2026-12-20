@@ -97,6 +97,9 @@ def session_rows(state: Conversation) -> list[dict]:
 def sheet_rows(state: Conversation) -> list[dict]:
     """The rows the sheet is showing: the catalog or the sessions, filtered by what was typed."""
     rows = session_rows(state) if state.sheet and state.sheet.kind == "sessions" else model_rows(state)
+    if state.sheet and state.sheet.confirming and state.sheet.chosen not in [row["id"] for row in rows]:
+        # `/model <name>` can name one the catalog words differently: show what is being confirmed.
+        return [{"id": state.sheet.chosen, "label": state.sheet.chosen, "detail": "As typed", "mono": True}]
     query = (state.sheet.query if state.sheet else "").strip().lower()
     if not query:
         return rows

@@ -197,6 +197,7 @@ class Recovery:
                     self.state.search_index + (1 if action == "find-next" else -1)
                 ) % len(found)
                 found[self.state.search_index].collapsed = False
+                self.reveal = found[self.state.search_index].key
                 self.state.touch()
         elif action == "find-close":
             self.state.search_query = ""
