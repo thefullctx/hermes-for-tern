@@ -13,6 +13,7 @@ from tern_sdk import ui
 # Preserve existing component imports while their implementations live in focused modules.
 from .lettering import CONTINUE, LINE, WORDS
 from .view_helpers import button as button, pressable
+from .context_views import context_sheet
 from .path_views import path_list, path_open
 from .slash_views import (
     COMMAND_ROWS as COMMAND_ROWS,
@@ -549,6 +550,7 @@ def view(
                     gap="sm",
                 )
             )
+        dock.append(context_sheet(state, model))
         dock.append(slash_list(state, draft, commands) or path_list(state, draft, files))
     dock.append(
         ui.editor(
@@ -664,6 +666,8 @@ def view(
                 f"{fuel:.0f}% context",
                 role="fuel",
                 tone="error" if fuel >= 95 else "warning" if fuel >= 80 else None,
+                title="See what fills the context window",
+                on_click=(lambda _: model("context")) if model else None,
                 key="fuel",
             )
             if fuel is not None
@@ -743,6 +747,7 @@ def view(
                     " hft-tucked"
                     if slash_open(state, draft)
                     or path_open(state, draft)
+                    or (state.sheet and state.sheet.kind == "context")
                     or state.draft_images
                     or image_path is not None
                     else ""

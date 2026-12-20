@@ -131,6 +131,8 @@ class Commands:
             self.exit = True
         elif text == "/model":
             self.model_event("open")
+        elif text == "/context":
+            self.model_event("context")
         elif text.startswith("/model "):
             self.switch_model(text[len("/model ") :].strip())
         elif text == "/resume":

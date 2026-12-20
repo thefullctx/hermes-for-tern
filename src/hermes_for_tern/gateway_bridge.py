@@ -32,6 +32,7 @@ READ_ONLY_METHODS = frozenset(
         "model.options",
         "complete.slash",
         "complete.path",
+        "session.context_breakdown",
         "subagent.tail",
         "client.capabilities",
     }

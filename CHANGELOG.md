@@ -8,6 +8,8 @@
   `/steer <text>`.
 - Point at a file or folder: type `@` and pick it from the list. `@diff` and `@staged` add your changes.
 - Copy a reply as Markdown with the button beside "Delivered".
+- See what fills the context window: press "22% context" or type `/context`. From 80% it offers to compress
+  the conversation.
 - Press ↑ in an empty composer to bring back your last message. ↑ and ↓ now also move between the lines of
   a draft.
 
