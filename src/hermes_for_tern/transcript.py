@@ -19,6 +19,13 @@ def matches(state: Conversation) -> list[Row]:
     return [row for row in state.rows if query and query in searchable(row).casefold()]
 
 
+def matching_line(row: Row, query: str) -> str:
+    """The first line of a row that holds the query, which is what the search box quotes."""
+    query = query.casefold()
+    lines = (line.strip() for line in searchable(row).splitlines())
+    return next((line for line in lines if query in line.casefold()), searchable(row).strip())
+
+
 def fenced(text: str, language: str = "text") -> str:
     # Tool output and Markdown may themselves contain fences.
     longest = max((len(run) for run in re.findall(r"`+", text)), default=0)

@@ -156,13 +156,13 @@ def test_subagents_nest_under_their_parent_inside_the_delegation():
     for aid, parent in (("a", None), ("b", "a"), ("c", None)):
         state.event("subagent.start", {"subagent_id": aid, "goal": aid, "task_index": 0, "parent_id": parent})
     nodes = View.build(view(state, Draft(), Draft(), Path("/p"), noop, noop, noop, noop, noop)).nodes()
-    assert "main.canvas.r1.r2.agents.a.b" in nodes
-    assert "main.canvas.r1.r2.agents.c" in nodes
-    assert nodes["main.canvas.r1.r2"].wire()["p"]["target"] == "3 subagents"
+    assert "main.canvas.r1.steps-r2.r2.agents.a.b" in nodes
+    assert "main.canvas.r1.steps-r2.r2.agents.c" in nodes
+    assert nodes["main.canvas.r1.steps-r2.r2"].wire()["p"]["title"] == "Asking 3 helpers"
     assert nodes["main.canvas.r1"].wire()["p"]["tone"] == "pending"
 
 
-def test_errand_progress_pill_and_fuel_line():
+def test_errand_progress_pill_and_the_context_warning():
     from hermes_for_tern.views import progress
 
     items = [
@@ -178,9 +178,12 @@ def test_errand_progress_pill_and_fuel_line():
     state.event("todo.updated", {"todos": items, "revision": 1})
     state.event("session.usage", {"usage": {"context_percent": 42}})
     nodes = View.build(view(state, Draft(), Draft(), Path("/p"), noop, noop, noop, noop, noop)).nodes()
-    assert nodes["dock.working.errands"].wire()["p"]["role"] == "errands"
-    assert nodes["dock.fuel"].wire()["p"]["value"] == 0.42
-    assert nodes["dock.bar.fuel"].wire()["p"]["text"] == "42% context"
+    assert nodes["main.canvas.r1.working.errands"].wire()["p"]["role"] == "errands"
+    fuel = nodes["dock.bar.fuel"].wire()["p"]
+    assert fuel["text"] == "42% context" and "tone" not in fuel
+    for percent, tone in ((80, "warning"), (95, "error")):
+        state.usage["context_percent"] = percent
+        assert build(state).nodes()["dock.bar.fuel"].wire()["p"]["tone"] == tone
 
 
 def test_search_results_render_as_a_tree_with_inked_matches():
@@ -191,10 +194,10 @@ def test_search_results_render_as_a_tree_with_inked_matches():
     result = {"matches_text": "a.py\n  3: x(timeout=5)\nb.py\n  7: timeout=1, timeout=2"}
     state.event("tool.complete", {"tool_id": "s", "name": "search_files", "result": result})
     nodes = View.build(view(state, Draft(), Draft(), Path("/p"), noop, noop, noop, noop, noop)).nodes()
-    hit = nodes["main.canvas.r1.r2.output.f1h0"].wire()["p"]["spans"]
+    hit = nodes["main.canvas.r1.steps-r2.r2.output.f1h0"].wire()["p"]["spans"]
     assert [s["t"] for s in hit if s.get("s") == "mark"] == ["timeout=1", "timeout=2"]
-    assert nodes["main.canvas.r1.r2.output.f0"].wire()["p"]["spans"][0]["t"] == "├─ "
-    assert nodes["main.canvas.r1.r2"].wire()["p"]["target"] == r"timeout=\d"
+    assert nodes["main.canvas.r1.steps-r2.r2.output.f0"].wire()["p"]["spans"][0]["t"] == "├─ "
+    assert nodes["main.canvas.r1.steps-r2.r2"].wire()["p"]["target"] == r"timeout=\d"
 
 
 def test_undelivered_turn_offers_retry_only_when_hermes_marks_it_retryable():
@@ -439,15 +442,6 @@ def test_every_registered_click_in_a_view_runs_the_callback_it_was_given():
     assert ("watch", "a1") in seen
 
 
-def test_the_queue_hint_only_appears_while_hermes_is_actually_working():
-    state = Conversation()
-    state.ready = True
-    state.begin("first")
-    assert not ids_with_role(build(state), "queued-hint")
-    built = build(state, Draft("another thought"))
-    assert ids_with_role(built, "queued-hint") == ["dock.queued-hint"]
-
-
 def test_every_offered_choice_is_numbered_on_its_button():
     state = Conversation()
     state.session_id = "live"
@@ -487,28 +481,22 @@ def test_a_tool_body_past_the_clip_says_how_much_it_left_out():
         "tool.complete", {"tool_id": "u", "name": "terminal", "result": {"output": "y" * (CLIP + 250)}}
     )
     note = ids_with_role(build(state), "clipped")
-    assert note == ["main.canvas.r1.r3.clipped.clip"]
+    assert note == ["main.canvas.r1.steps-r2.r3.clipped.clip"]
     text = next(n.wire()["p"]["text"] for n in build(state).nodes().values() if n.wire()["id"] == note[0])
     assert "250 more characters" in text
 
 
-def test_the_effort_ring_sits_beside_the_model_and_steps_through_every_level():
+def test_the_effort_sits_beside_the_model_and_steps_through_every_level():
     state = Conversation()
     assert EFFORTS == ("off", "minimal", "low", "medium", "high", "xhigh", "max")
     seen = []
-    for _ in range(len(EFFORTS) + 1):
-        ring = next(
-            n.wire()
-            for n in build(state, effort=lambda: None).nodes().values()
-            if n.wire().get("p", {}).get("role") == "effort"
-        )
-        assert ring["k"] == "effort"
-        assert ring["p"]["actions"] == {"click": "click"}
-        seen.append(ring["p"]["level"])
+    for _ in EFFORTS:
+        nodes = build(state, effort=lambda: None).nodes()
+        assert nodes["dock.bar.effort"].wire()["p"]["actions"] == {"click": "click"}
+        seen.append(nodes["dock.bar.effort.label"].wire()["p"]["text"])
         state.cycle_effort()
-    # One full loop and back to where it started.
-    assert seen[1:] == list(EFFORTS[1:]) + [EFFORTS[0]]
-    assert seen[-1] == EFFORTS[0]
+    assert seen[0] == "Thinking off" and seen[4] == "High effort" and len(set(seen)) == len(EFFORTS)
+    assert state.effort == EFFORTS[0]  # one full loop and back to where it started
 
 
 def test_the_pressed_level_floats_with_a_lamp_then_goes_away_itself():
@@ -651,7 +639,8 @@ def test_the_model_segment_opens_the_sheet_and_the_sheet_is_not_there_when_close
         )
     )
     seg = built.nodes()["dock.bar.model"].wire()["p"]
-    assert seg["text"] == "muse-spark-1.3" and seg["actions"] == {"click": "click"}
+    assert built.nodes()["dock.bar.model.label"].wire()["p"]["text"] == "muse-spark-1.3"
+    assert seg["actions"] == {"click": "click"}
     assert "layer.sheet" not in built.nodes()
     state.open_sheet()
     built = View.build(
@@ -684,7 +673,7 @@ def test_a_masked_ask_cards_and_the_composer_hides_the_answer():
     )
     assert ids_with_role(built, "secret") == ["main.canvas.r1.srq-s"]
     card = built.nodes()["main.canvas.r1.srq-s"].wire()["p"]
-    assert card["head"][0]["t"] == "Hermes needs your password"
+    assert card["head"] == "Hermes needs your password"
     assert "rm -rf /var/lib/build" in built.nodes()["main.canvas.r1.srq-s.command"].wire()["p"]["text"]
     editor = built.nodes()["dock.composer"].wire()["p"]
     assert editor["text"] == "•••••••" and editor["placeholder"] == "Password…"
@@ -780,25 +769,12 @@ def test_a_held_follow_up_carries_its_own_drop_key():
     assert not dropped
 
 
-def test_the_session_title_sits_on_the_welcome_screen_and_the_strip():
+def test_the_session_title_sits_below_the_message_box():
     state = Conversation()
     state.ready = True
+    assert "dock.meta.title" not in build(state).nodes()
     state.title = "Hunting a flaky test"
-    built = build(state)
-    assert built.nodes()["layer.stage.welcome.context.2.1"].wire()["p"]["text"] == "Hunting a flaky test"
-    assert built.nodes()["dock.bar.title"].wire()["p"]["text"] == "Hunting a flaky test"
-    assert built.nodes()["dock.bar.title"].wire()["p"]["priority"] == 2
-
-
-def test_the_strip_says_which_segments_may_be_given_up():
-    state = Conversation()
-    state.ready = True
-    built = build(state)
-    segs = {key: node.wire()["p"] for key, node in built.nodes().items() if ".bar." in key}
-    assert segs["dock.bar.action"]["priority"] > segs["dock.bar.model"]["priority"]  # retain Send/Stop first
-    assert segs["dock.bar.newline"]["priority"] == 1  # the hint goes first
-    assert segs["dock.bar.model"]["priority"] == 6
-    assert segs["dock.bar.project"]["priority"] == 5
+    assert build(state).nodes()["dock.meta.title"].wire()["p"]["text"] == "Hunting a flaky test"
 
 
 def test_the_command_list_sits_above_the_composer_with_a_ghost_of_the_rest():

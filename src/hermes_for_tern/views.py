@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import time
 import re as re
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
 from tern_sdk import ui
 
 # Preserve existing component imports while their implementations live in focused modules.
-from .view_helpers import button as button
+from .lettering import CONTINUE, LINE, WORDS
+from .view_helpers import button as button, pressable
 from .slash_views import (
     COMMAND_ROWS as COMMAND_ROWS,
     ALIASES as ALIASES,
@@ -41,7 +43,6 @@ from .sheet_views import (
 from .transcript_views import (
     DIGITS as DIGITS,
     MARKUP as MARKUP,
-    LONG_TURN as LONG_TURN,
     CLIP as CLIP,
     trail as trail,
     subagent as subagent,
@@ -73,7 +74,7 @@ from .transcript_views import (
 )
 from .editor import Draft, utf16_len as utf16_len
 from .messages import ImageRef as ImageRef
-from .transcript import matches, searchable
+from .transcript import matches, matching_line
 from .state import (
     SECRET_METHODS,
     Conversation,
@@ -105,8 +106,8 @@ def errand_pill(todos: list[dict], assets: dict[str, str] | None = None):
     finished = done == total
     return ui.row(
         ui.meter(done / total, style="ring", size="sm", key="ring"),
-        ui.text([ui.span("errands ", "muted"), ui.span(f"{done}/{total}")], key="count"),
-        ui.text("all delivered" if finished else current[:60], key="now"),
+        ui.text([ui.span("To-do ", "muted"), ui.span(f"{done}/{total}")], key="count"),
+        ui.text("all done" if finished else current[:60], key="now"),
         signature(assets, "errands", 11, role="errands-signature") if finished else None,
         gap="sm",
         role="errands-done" if finished else "errands",
@@ -150,10 +151,211 @@ def grouped(state: Conversation) -> list[tuple[str, list[Row]]]:
     return turns
 
 
+# The steps of a turn: what folds into one line once its reply has arrived.
+STEPS = ("thought", "tool", "errands")
+
+
+@dataclass
+class Part:
+    """Rows drawn together: one row on its own, a run of steps, or a finished turn's folded steps."""
+
+    rows: list[Row]
+    steps: bool = False
+    folds: bool = False
+
+    @property
+    def key(self) -> str:
+        return f"steps-{self.rows[0].key}"
+
+
+def arrange(rows: list[Row], live: bool) -> list[Part]:
+    """A turn's rows in the parts the transcript draws. While Hermes works, every step stays open
+    where it happened. Once a reply has arrived, all from the first step to the last folds into one
+    line, with what Hermes said in between, but never its last words, an error or a notice."""
+    parts: list[Part] = []
+    segments: list[list[Row]] = [[]]
+    for row in rows:
+        segments[-1].append(row)
+        # Hermes can start a turn of its own, which has no message of yours to begin it.
+        if row.kind == "delivered" or (row.kind == "error" and row.name == "turn"):
+            segments.append([])
+    if not segments[-1]:
+        segments.pop()
+    for index, segment in enumerate(segments):
+        steps = [at for at, row in enumerate(segment) if row.kind in STEPS]
+        if not steps:
+            parts += [Part([row]) for row in segment]
+        elif live and index == len(segments) - 1:
+            for row in segment:
+                if row.kind not in STEPS:
+                    parts.append(Part([row]))
+                elif parts and parts[-1].steps:
+                    parts[-1].rows.append(row)
+                else:
+                    parts.append(Part([row], steps=True))
+        else:
+            span = segment[steps[0] : steps[-1] + 1]
+            last = next((row for row in reversed(segment) if row.kind == "assistant"), None)
+            inside = [row for row in span if row.kind in STEPS or row.kind == "assistant" and row is not last]
+            parts += [Part([row]) for row in segment[: steps[0]]]
+            parts.append(Part(inside, steps=True, folds=True))
+            parts += [Part([row]) for row in span if row not in inside]
+            parts += [Part([row]) for row in segment[steps[-1] + 1 :]]
+    return parts
+
+
+def is_live(state: Conversation, rows: list[Row]) -> bool:
+    return state.busy and bool(state.rows) and any(row is state.rows[-1] for row in rows)
+
+
 def row_id(state: Conversation, key: str) -> str | None:
     """The node a transcript row is drawn as."""
-    turn = next((turn for turn, rows in grouped(state) if any(row.key == key for row in rows)), None)
-    return f"main.canvas.{turn}.{key}" if turn else None
+    for turn, rows in grouped(state):
+        for part in arrange(rows, is_live(state, rows)):
+            if any(row.key == key for row in part.rows):
+                return f"main.canvas.{turn}." + (f"{part.key}.{key}" if part.steps else key)
+    return None
+
+
+def folded_steps(part: Part, nodes: list, state: Conversation, spent: float | None):
+    """A finished turn's steps as one line that opens them again."""
+    count = sum(row.kind != "assistant" and row.kind != "thought" for row in part.rows)
+    steps = f"{count} step{'s' * (count != 1)}" if count else ""
+    time_spent = f"Worked for {took(spent)}" if spent is not None else ""
+    keys = {row.key for row in part.rows}
+
+    def toggle(event):
+        state.unfolded -= keys
+        if not event.collapsed:
+            state.unfolded.add(part.rows[0].key)
+        state.touch()
+
+    return ui.section(
+        *nodes,
+        head=[ui.span(" · ".join(filter(None, (time_spent, steps))) or "Thought it through")],
+        collapsible=True,
+        collapsed=not keys & state.unfolded,
+        on_toggle=toggle,
+        role="steps-done",
+        key=part.key,
+    )
+
+
+def speaker(assets: dict[str, str]):
+    """Hermes's face and name, above what it says."""
+    return ui.row(
+        ui.html.div(
+            ui.image(assets["hermes"], w=50, h=54, alt="", key="face", on_click=lambda _: None)
+            if "hermes" in assets
+            else ui.icon("sparkle", tone="accent", key="face"),
+            class_="hft-face",
+            key="frame",
+        ),
+        ui.text("Hermes", key="name"),
+        role="speaker",
+        key="speaker",
+    )
+
+
+def turn_nodes(rows: list[Row], state: Conversation, draw: Callable, assets: dict[str, str]) -> list:
+    """One turn: your message, then Hermes by name and everything it did and said."""
+    nodes, named, live = [], False, is_live(state, rows)
+    parts = arrange(rows, live)
+    for index, part in enumerate(parts):
+        first = part.rows[0]
+        if not named and (part.steps or first.kind in ("assistant", "delivered", "error")):
+            nodes.append(speaker(assets))
+            named = True
+        if part.folds:
+            end = next((p.rows[0] for p in parts[index:] if p.rows[0].kind == "delivered"), None)
+            drawn = [draw(row) for row in part.rows]
+            nodes.append(folded_steps(part, drawn, state, end.duration if end else None))
+        elif part.steps:
+            nodes.append(ui.col(*(draw(row) for row in part.rows), role="steps", key=part.key))
+        else:
+            nodes.append(draw(first))
+    if live:
+        nodes += [] if named else [speaker(assets)]
+        nodes.append(working(state, activity(state), assets))
+    return nodes
+
+
+def activity(state: Conversation) -> str:
+    if state.questions:
+        return "Waiting for your answer"
+    return {"Thinking": "Working", "terminal": "Running a command"}.get(
+        state.activity, state.activity.replace("_", " ")
+    )
+
+
+def continue_label(state: Conversation) -> str:
+    return f"Continue “{session_label(state.earlier)[:32]}”"
+
+
+def word(assets: dict[str, str], name: str, *, key: str, tag=ui.html.span):
+    """A start screen word in its own lettering, or in the pane's font where images are not drawn."""
+    text, size, *_ = WORDS[name]
+    blob = assets.get(f"word-{name}")
+    if blob:
+        return ui.image(blob, alt=text, h=round(size * LINE), key=key, role="lettering")
+    return tag(text, class_=f"hft-word-{'sub' if name.endswith('-sub') else 'title'}", key=key)
+
+
+def start_screen(state: Conversation, suggest: Callable, resume: Callable | None, assets: dict[str, str]):
+    """The mark, one question, three ways to begin and the last conversation to pick back up."""
+    prompts = {
+        "explore": "Inspect this project and explain its structure. Do not modify files.",
+        "plan": "Help me plan ",
+        "review": "Review this project's code for bugs and explain your findings. Do not modify files.",
+    }
+    again = None
+    if state.earlier and resume:
+        label = continue_label(state)
+        blob = assets.get(f"continue-{label}")
+        again = pressable(
+            ui.image(blob, alt=label, h=round(CONTINUE[0] * LINE), key="label", role="lettering")
+            if blob
+            else ui.html.span(label, key="label"),
+            ui.icon("chev-r", key="go"),
+            class_="hft-continue",
+            label=label,
+            fn=lambda: resume(state.earlier["id"]),
+            key="continue",
+        )
+    return ui.col(
+        ui.row(
+            brand_image(assets, "hermes", 96, key="logo", role="welcome-logo"),
+            wordmark(assets),
+            role="welcome-brand",
+            key="brand",
+        ),
+        word(assets, "heading", key="heading", tag=ui.html.h1),
+        ui.html.div(
+            *(
+                pressable(
+                    word(assets, name, key="title"),
+                    word(assets, f"{name}-sub", key="sub"),
+                    class_="hft-card",
+                    label=f"{WORDS[name][0]}. {WORDS[f'{name}-sub'][0]}",
+                    fn=lambda text=prompt: suggest(text),
+                    key=name,
+                )
+                for name, prompt in prompts.items()
+            ),
+            class_="hft-cards",
+            key="suggestions",
+        ),
+        again,
+        role="welcome",
+        key="welcome",
+    )
+
+
+EFFORT_NAMES = {"off": "Thinking off", "xhigh": "Extra high effort", "max": "Maximum effort"}
+
+
+def effort_label(level: str) -> str:
+    return EFFORT_NAMES.get(level, f"{level.capitalize()} effort")
 
 
 def view(
@@ -192,66 +394,15 @@ def view(
     hidden = start
     later = max(0, len(turns) - start - MAX_TURNS)
     turns = turns[start : start + MAX_TURNS]
-    turns = [(key, [transcript_row(row, state, retry, assets, watch) for row in rows]) for key, rows in turns]
+    turns = [
+        (
+            key,
+            turn_nodes(rows, state, lambda row: transcript_row(row, state, retry, assets, watch), assets),
+        )
+        for key, rows in turns
+    ]
     welcome = not turns
-    rows: list = []
-    if welcome:
-        rows = [
-            ui.col(
-                ui.row(
-                    brand_image(assets, "hermes", 84, key="logo", role="welcome-logo"),
-                    ui.col(
-                        ui.html.div("HERMES FOR TERN", class_="hft-eyebrow", key="eyebrow"),
-                        wordmark(assets),
-                        gap="sm",
-                        key="name",
-                    ),
-                    role="welcome-brand",
-                    key="brand",
-                ),
-                ui.html.p("Your agent, at home in Tern.", class_="hft-tagline", key="intro"),
-                ui.html.div(
-                    ui.html.span(ui.html.span("PROJECT", class_="hft-context-label"), cwd.name),
-                    ui.html.span(ui.html.span("MODEL", class_="hft-context-label"), model_name),
-                    ui.html.span(
-                        ui.html.span("SESSION", class_="hft-context-label"), state.title or "unnamed"
-                    ),
-                    class_="hft-context",
-                    key="context",
-                ),
-                ui.html.div(
-                    button(
-                        "Explore this project",
-                        lambda: suggest(
-                            "Inspect this project and explain its structure. Do not modify files."
-                        ),
-                        key="explore",
-                    ),
-                    button("Help me plan", lambda: suggest("Help me plan "), key="plan"),
-                    button(
-                        "Review my code",
-                        lambda: suggest(
-                            "Review this project's code for bugs and explain your findings. Do not modify files."
-                        ),
-                        key="review",
-                    ),
-                    # Picks the last conversation back up, when there is one to pick up.
-                    button(
-                        f"Continue “{session_label(state.earlier)[:32]}”",
-                        lambda: resume(state.earlier["id"]),
-                        primary=True,
-                        key="continue",
-                    )
-                    if state.earlier and resume
-                    else None,
-                    class_="hft-actions",
-                    key="suggestions",
-                ),
-                gap="lg",
-                role="welcome",
-                key="welcome",
-            )
-        ]
+    rows: list = [start_screen(state, suggest, resume, assets)] if welcome else []
     asks = [approval_card(q, approve) for q in state.questions.values() if q.method == "approval"]
     clarification = state.clarify()
     if clarification:
@@ -306,7 +457,9 @@ def view(
             ui.col(
                 ui.text(f"Find “{state.search_query}” · {index}/{len(found)} matches", key="query"),
                 ui.text(
-                    searchable(selected)[:240] if selected else "No matches in the loaded conversation.",
+                    matching_line(selected, state.search_query)[:240]
+                    if selected
+                    else "No matches in the loaded conversation.",
                     tone="muted",
                     key="preview",
                 ),
@@ -324,18 +477,10 @@ def view(
         )
     if state.failed:
         dock.append(ui.text(state.activity, tone="error", role="activity", key="working"))
-    elif state.busy or not state.ready:
-        activity = {"Thinking": "Working", "Writing": "Writing", "terminal": "Running terminal"}.get(
-            state.activity, state.activity.replace("_", " ")
-        )
-        dock.append(working(state, "Waiting for your answer" if state.questions else activity, assets))
+    elif not state.ready or (state.busy and not any(is_live(state, rows) for _, rows in grouped(state))):
+        dock.append(working(state, activity(state), assets))
     fuel = state.usage.get("context_percent")
     fuel = fuel if isinstance(fuel, (int, float)) and not isinstance(fuel, bool) else None
-    if fuel is not None:
-        # Context use as a gold hairline on the composer's top edge; amber, then red, as it fills.
-        dock.append(
-            ui.meter(min(1.0, fuel / 100), thresholds={"warn": 0.8, "bad": 0.95}, role="fuel", key="fuel")
-        )
     if not secret_ask and not clarification:
         if state.held_message:
             held = state.held_message
@@ -399,10 +544,6 @@ def view(
                 )
             )
         dock.append(slash_list(state, draft, commands))
-    if state.exit_armed is not None:
-        dock.append(
-            ui.text([ui.span("Press Ctrl+C again to exit", "muted")], role="exit-hint", key="exit-hint")
-        )
     dock.append(
         ui.editor(
             mask(active_draft.text) if secret_ask else active_draft.text,
@@ -418,9 +559,9 @@ def view(
                 "vault.code": "Code…",
             }.get(secret_ask.method if secret_ask else "", "Your answer…")
             if secret_ask or clarification
-            else "Draft your next message…"
+            else "Write a follow-up"
             if state.busy
-            else "What would you like to work on?",
+            else "Message Hermes",
             # Not readonly on failure: /doctor and /quit must still be typeable.
             readonly=False,
             sendable=state.ready
@@ -429,7 +570,6 @@ def view(
             and not state.switching
             and (not state.busy or bool(clarification)),
             max_lines=8,
-            prompt=[ui.span("❯ ", "accent")],
         )
     )
     can_send = (
@@ -444,91 +584,107 @@ def view(
         and not state.switching
         and (not state.busy or bool(clarification))
     )
-    if state.busy and not clarification:
-        send_action = ui.seg(
-            "esc stop", side="right", role="stop", key="action", priority=100, on_click=lambda _: stop()
-        )
-        queueable = (
-            (bool(active_draft.text.strip()) or bool(state.draft_images))
-            and not state.image_loading
-            and state.ready
-            and not state.failed
-        )
-    else:
-        queueable = False
-        send = submit or (lambda: None)
-        send_action = ui.seg(
-            "⏎ answer" if clarification else "⏎ send",
-            side="right",
-            role="send" if can_send else "send-off",
-            key="action",
-            priority=100,
-            on_click=(lambda _: send()) if can_send else None,
-        )
-    if queueable:
-        dock.insert(
-            0,
-            ui.text(
-                [ui.span("⏎ holds this for when the turn ends", "muted")],
-                role="queued-hint",
-                key="queued-hint",
-            ),
-        )
     for index, held in enumerate(state.queued):
         dock.insert(
             index,
             ui.row(
+                ui.text("Next" if index == 0 else "Then", role="queued-when", key="when"),
                 ui.text(
-                    [
-                        ui.span("queued · ", "accent"),
-                        ui.span(
-                            held.label[:80]
-                            + (f" · {len(held.images)} image(s)" if held.images and held.text else ""),
-                            "muted",
-                        ),
-                    ],
+                    held.label[:80]
+                    + (f" · {len(held.images)} image(s)" if held.images and held.text else ""),
                     role="queued",
                     key="queued",
                 ),
-                ui.text(f"{index + 1}/{len(state.queued)}", tone="muted", role="depth", key="depth"),
-                button("✕", lambda i=index: unqueue(i), key="drop"),
+                ui.text(f"{index + 1}/{len(state.queued)}", role="depth", key="depth")
+                if len(state.queued) > 1
+                else None,
+                pressable(
+                    ui.icon("x", key="icon"),
+                    class_="hft-round",
+                    label="Remove queued message",
+                    fn=lambda i=index: unqueue(i),
+                    key="drop",
+                ),
                 role="queued-line",
                 key=f"queued-{index}",
             ),
         )
-    usage = state.usage.get("total") or 0
+    stopping = state.busy and not clarification
+    send = submit or (lambda: None)
+    # The lower half of the message box: what Hermes runs on, and the one round key.
     dock.append(
-        ui.status(
-            ui.seg("hermes", role="brand", key="brand", priority=3),
-            ui.seg("SIMULATED DEMO", role="demo", key="demo") if state.info.get("demo") else None,
-            ui.seg(state.title, key="title", priority=2) if state.title else None,
-            ui.seg(
-                model_name,
-                icon="brain",
-                key="model",
-                priority=6,
-                on_click=(lambda _: model("open")) if model else None,
+        ui.row(
+            pressable(
+                ui.icon("plus", key="icon"),
+                class_="hft-round",
+                label="Attach an image",
+                title="Attach an image",
+                fn=None if secret_ask or clarification else lambda: action("image-path"),
+                key="attach",
             ),
-            # The ring fills as thinking gets deeper; press it to step on.
-            ui.effort(
-                state.effort,
+            pressable(
+                ui.html.span(model_name, key="label"),
+                ui.icon("chev", key="more"),
+                class_="hft-chip",
+                label=f"Change model, now {model_name}",
+                fn=(lambda: model("open")) if model else None,
+                role="model",
+                key="model",
+            ),
+            pressable(
+                ui.html.span(effort_label(state.effort), key="label"),
+                class_="hft-chip",
+                label="Change thinking effort",
+                title="Press to think harder",
+                fn=effort,
                 role="effort",
                 key="effort",
-                on_click=(lambda _: effort()) if effort else None,
-                title=f"thinking effort: {state.effort}",
             ),
-            ui.seg(cwd.name, icon="folder", key="project", priority=5),
-            ui.seg(f"{usage:,} tokens", side="right", key="usage", priority=2)
-            if isinstance(usage, int) and usage
-            else None,
-            ui.seg(f"{fuel:.0f}% context", side="right", role="fuel-seg", key="fuel", priority=3)
+            ui.text("Simulated demo", role="demo", key="demo") if state.info.get("demo") else None,
+            ui.html.span(class_="hft-space", key="space"),
+            ui.text(
+                f"{fuel:.0f}% context",
+                role="fuel",
+                tone="error" if fuel >= 95 else "warning" if fuel >= 80 else None,
+                key="fuel",
+            )
             if fuel is not None
             else None,
-            ui.seg("⇧⏎ newline", side="right", key="newline", priority=1),
-            # the send or stop key is the one thing the strip may never give up
-            send_action,
+            pressable(
+                ui.icon("stop" if stopping else "arrow-up", key="icon"),
+                class_="hft-key",
+                label="Stop" if stopping else "Answer" if clarification else "Send",
+                title="Stop (Esc)" if stopping else None,
+                fn=stop if stopping else send if can_send else None,
+                role="stop" if stopping else "send" if can_send else "send-off",
+                key="action",
+            ),
             role="bar",
             key="bar",
+        )
+    )
+    dock.append(
+        ui.row(
+            ui.icon("folder", key="icon"),
+            ui.text(cwd.name, key="project"),
+            ui.text("·", key="dot"),
+            ui.text(state.title, role="session-title", title=state.title, key="title")
+            if state.title
+            else None,
+            ui.text("·", key="dot-title") if state.title else None,
+            ui.text(
+                "Press Ctrl+C again to exit"
+                if state.exit_armed is not None
+                else "Enter sends your answer"
+                if secret_ask or clarification
+                else "Enter queues your message"
+                if state.busy
+                else "Shift+Enter for a new line",
+                role="exit-hint" if state.exit_armed is not None else None,
+                key="hint",
+            ),
+            role="meta",
+            key="meta",
         )
     )
     return {

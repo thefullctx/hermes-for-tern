@@ -304,6 +304,8 @@ def record(out: Path, script) -> None:
                 noop,
                 assets,
                 noop,
+                noop,
+                noop,
             )
         )
         ops = sent.ops(built, "s1")

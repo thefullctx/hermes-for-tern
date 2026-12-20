@@ -243,8 +243,8 @@ composer, masked; the answer is sent and kept nowhere. Other server requests —
 `preview.read`, `terminal.read`, `window.read`, `vault.save_login` and the desktop bridges — receive an
 explicit unsupported-method error so they cannot leave the agent waiting indefinitely.
 
-The status strip gives up its least useful segments first when a pane is narrow: the newline hint
-goes before the token count, the counts before the model name, and never the send or stop key.
+In a narrow pane the thinking-effort button gives way first; the model, context use and the send or stop
+button stay.
 
 Tern's inline surface disappears when you return to the shell prompt. Hermes owns durable conversation
 storage; the Tern transcript is not a persistence layer. Multiplexers such as tmux disable SDK detection.
@@ -277,4 +277,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, checks and the interface's hou
 
 MIT. This is an independent integration, not an official Nous Research or Stencil product.
 The composer was adapted from Stencil's MIT-licensed Python chat example, and the startup artwork
-from Hermes Agent; see `THIRD_PARTY_NOTICES.md`.
+from Hermes Agent. The start screen's lettering is Space Grotesk, under the SIL Open Font License; see `THIRD_PARTY_NOTICES.md`.

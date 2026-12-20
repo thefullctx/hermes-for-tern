@@ -17,8 +17,6 @@ from .view_helpers import button
 DIGITS = "123456789"
 # Markup would split a mark across rendered elements, so such runs are left unmarked.
 MARKUP = set("*_`[]()#<>|~\\\n")
-# Seconds of work after which a delivered turn is celebrated, quietly.
-LONG_TURN = 60
 # Tool output past this is clipped for the pane; the row says so rather than lying by omission.
 CLIP = 48000
 
@@ -83,6 +81,48 @@ ERRAND = {"completed": "✓", "in_progress": "◆", "pending": "·", "cancelled"
 GLYPH_TONE = {"completed": "success", "in_progress": "accent", "pending": "dim", "cancelled": "dim"}
 
 
+# What a step says it is doing, and says it did. Anything else goes by its own name.
+DOING = {
+    "terminal": ("Running a command", "Ran a command"),
+    "read_file": ("Reading", "Read"),
+    "write_file": ("Writing", "Wrote"),
+    "patch": ("Editing", "Edited"),
+    "search_files": ("Searching", "Searched"),
+    "web_search": ("Searching the web", "Searched the web"),
+    "web_extract": ("Reading a page", "Read a page"),
+    "execute_code": ("Running code", "Ran code"),
+}
+
+
+# Tern draws a step's icon from the tool's name, by its own names for them.
+ICONS = {
+    "terminal": "bash",
+    "process": "proc",
+    "read_file": "read",
+    "write_file": "write",
+    "patch": "edit",
+    "search_files": "search",
+    "web_search": "web",
+    "web_extract": "fetch",
+    "delegate_task": "task",
+    "execute_code": "eval",
+}
+
+
+def icon_name(name: str) -> str:
+    return ICONS.get(name) or ("browser" if name.startswith("browser") else name.replace("_", " "))
+
+
+def doing(row: Row) -> str:
+    running = row.status == "running"
+    if row.agents:
+        count = len(row.agents)
+        return f"{'Asking' if running else 'Asked'} {count} helper{'s' * (count != 1)}"
+    if row.name in DOING:
+        return DOING[row.name][0 if running else 1]
+    return row.name.replace("_", " ").capitalize()
+
+
 def took(seconds: float) -> str:
     return f"{max(1, round(seconds))}s" if seconds < 60 else f"{int(seconds // 60)}m {int(seconds % 60):02d}s"
 
@@ -102,9 +142,9 @@ def thought(row: Row, state: Conversation):
     live = row.ended is None
     folding = row.folding(time.monotonic())
     if live:
-        head = [ui.span("◇ ", "accent"), ui.span("pondering…", fx="shimmer")]
+        head = [ui.span("Thinking…", fx="shimmer")]
     else:
-        head = [ui.span("◇ ", "accent"), ui.span(f"pondered for {took(row.duration or 0)}", "muted")]
+        head = [ui.span(f"Thought for {took(row.duration or 0)}", "muted")]
     return ui.section(
         ui.md(row.visible, stream=live, key="body"),
         head=head,
@@ -136,8 +176,8 @@ def errand_list(row: Row):
     ]
     return ui.tool(
         ui.col(*lines, role="errands", key="items"),
-        name="errands",
-        title="Errands",
+        name="todo",
+        title="To-do list",
         target=f"{done}/{total}",
         status="done" if total and done == total else "running",
         collapsible=False,
@@ -205,6 +245,9 @@ def search_tree(row: Row):
     return ui.col(*rows, role="search", key="output") if rows else None
 
 
+UNDELIVERED = "This reply didn’t arrive"
+
+
 def surface_hint(surface: dict) -> str:
     """What Hermes's error surface says will fix it, said before a retry that cannot work: the
     credential to repair, or when the limit lifts."""
@@ -237,10 +280,12 @@ def undelivered(row: Row, state: Conversation, retry: Callable | None):
     return ui.card(
         ui.text(row.text.strip(), key="body"),
         ui.text(hint, tone="muted", role="cause", key="cause") if hint else None,
-        ui.html.div(button("retry ⏎", retry, primary=True, key="retry"), class_="hft-actions", key="actions")
+        ui.html.div(
+            button("Try again", retry, primary=True, key="retry"), class_="hft-actions", key="actions"
+        )
         if latest and retry
         else None,
-        head=[ui.span("Undelivered"), ui.span(f"  {badge}", "dim")] if badge else "Undelivered",
+        head=[ui.span(UNDELIVERED), ui.span(f"  {badge}", "dim")] if badge else UNDELIVERED,
         variant="bare",
         role="undelivered",
         key=row.key,
@@ -356,14 +401,12 @@ def transcript_row(
         elif row.name == "search_files" and row.result and not running:
             body = search_tree(row) or body
         elif running:
-            # The head carries the live timer; the body speaks only when Hermes waits on you.
-            body = ui.text("waiting for your answer", tone="muted", key="output") if state.questions else None
+            body = None  # the head carries the live timer
         return ui.tool(
             body,
-            name=row.name.replace("_", " "),
-            title=row.name.replace("_", " ").capitalize(),
-            target=row.target
-            or (f"{len(row.agents)} subagent{'s' * (len(row.agents) != 1)}" if row.agents else None),
+            name=icon_name(row.name),
+            title=doing(row),
+            target=row.target or None,
             target_kind="command" if row.name == "terminal" else "text",
             status=row.status,
             exit=row.exit_code,
@@ -418,9 +461,13 @@ def transcript_row(
             key=row.key,
         )
     if row.kind == "delivered":
-        # A long turn earns a few sparks; the stylesheet keys them on the tone.
-        long = (row.duration or 0) >= LONG_TURN
-        note = ui.text(row.text, role="delivered", tone="accent" if long else None, key=row.key)
+        # One short line; the turn's tokens and rate show when you point at it.
+        note = ui.text(
+            f"Delivered in {took(row.duration)}" if row.duration is not None else "Delivered",
+            role="delivered",
+            title=row.text,
+            key=row.key,
+        )
         # Hermes signs the delivered turn: its H writes itself in as the glint passes, and its ink
         # dries to faint once the next turn begins.
         latest = not state.busy and row is next(
@@ -464,7 +511,7 @@ def approval_card(question: Question, answer: Callable):
             class_="hft-actions",
             key="buttons",
         ),
-        head="Permission needed",
+        head="Allow Hermes to run this command?" if p.get("command") else "Allow Hermes to do this?",
         variant="bare",
         role="approval",
         key=question.rid,
@@ -473,6 +520,7 @@ def approval_card(question: Question, answer: Callable):
 
 def clarification_card(question: Question, choose: Callable, skip: Callable):
     current = question.current
+    count = len(question.params.get("questions", []))
     controls = []
     for index, choice in enumerate(current.get("choices") or []):
         selected = choice in question.selected
@@ -494,7 +542,7 @@ def clarification_card(question: Question, choose: Callable, skip: Callable):
         ui.md(str(current.get("question", "")), key="question"),
         ui.html.div(*controls, class_="hft-actions", key="buttons"),
         ui.text("Choose with a number key, or type your answer below.", tone="muted", key="hint"),
-        head=f"Question {question.index + 1} of {len(question.params.get('questions', []))}",
+        head=f"Question {question.index + 1} of {count}" if count > 1 else "Hermes has a question",
         variant="bare",
         role="clarification",
         key=question.rid,
@@ -538,8 +586,12 @@ def secret_card(question: Question):
         body = p.get("hint") or p.get("site") or "Read the code from your device."
     return ui.card(
         ui.code(str(body), wrap=True, key="command"),
-        ui.text("Type it in the composer; Enter sends it, Escape skips.", tone="muted", key="hint"),
-        head=[ui.span(title), ui.span("  masked", "dim")],
+        ui.text(
+            "Type it below. It stays hidden and is not kept. Enter sends it, Escape skips.",
+            tone="muted",
+            key="hint",
+        ),
+        head=title,
         variant="bare",
         role="secret",
         key=question.rid,

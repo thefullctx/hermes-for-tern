@@ -32,6 +32,7 @@ from .transcript import markdown as markdown, matches as matches
 from .rpc import Backend, RpcError
 from .state import SECRET_METHODS, TAIL, Conversation, Question, hermes_effort
 from .design import CSS, DARK, LIGHT, send_assets
+from .lettering import CONTINUE, letter
 from .views import (
     ALIASES as ALIASES,
     COMMAND_ROWS as COMMAND_ROWS,
@@ -39,6 +40,7 @@ from .views import (
     sheet_rows as sheet_rows,
     slash_open as slash_open,
     slash_rows as slash_rows,
+    continue_label,
     row_id,
     slash_typed as slash_typed,
     view,
@@ -196,8 +198,18 @@ class App(Lifecycle, Attachments, Commands, Sheets, Sessions, Recovery):
             print(hint, flush=True)
         return 1 if self.state.failed else 0
 
+    def letter_continue(self) -> None:
+        """Draw the Continue button's words once the session it names is known."""
+        if not self.state.earlier or self.state.rows or "word-heading" not in self.assets:
+            return
+        label = continue_label(self.state)
+        if f"continue-{label}" not in self.assets:
+            drawn = letter(label, *CONTINUE)
+            self.assets[f"continue-{label}"] = self.session.blob(drawn[0], "image/svg+xml") if drawn else ""
+
     def render(self) -> None:
         assert self.surface
+        self.letter_continue()
         self.surface.render(
             view(
                 self.state,

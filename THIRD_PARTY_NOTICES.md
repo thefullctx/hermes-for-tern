@@ -53,3 +53,10 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## Start-screen lettering
+
+`src/hermes_for_tern/design/lettering.json` holds glyph outlines converted from Space Grotesk.
+Source: https://github.com/floriankarsten/space-grotesk. Copyright 2020 The Space Grotesk Project
+Authors. Licensed under the SIL Open Font License, Version 1.1; the full text is in
+`src/hermes_for_tern/design/lettering-OFL.txt`.

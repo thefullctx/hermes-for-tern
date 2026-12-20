@@ -1,45 +1,44 @@
 # Visual design and motion
 
+Hermes is drawn as a conversation. Your messages are bubbles on the right; Hermes answers on the
+left under its portrait and name, in the interface's own proportional face at a comfortable reading
+measure of 748 pixels. Monospace is kept for what is code: commands, paths, output and code blocks.
+Color is muted gold, on graphite in dark mode and warm ivory in light mode.
 
-Hermes follows the console idiom of Tern's Console chat style, whatever chat style you use:
-one monospace face on the pane's cell grid and a three-cell gutter that carries the glyphs
-(`❯` you, `●` a tool tinted by its status, `✗` an error). Tools have no frame: a title, its
-target and a dotted leader to the time, with output behind a one-pixel guide and `└─` for
-folded lines. Color is the only hierarchy, and Hermes's color is muted gold, on graphite in dark
-mode and warm ivory in light mode. Your words are matte gold and Hermes's replies matte silver,
-so who is speaking reads at a glance. The composer is one prompt line in a hairline box, above a
-flat status strip with the model, project, usage and the send or stop key.
+The work behind an answer stays out of its way. While a turn runs, its steps are one quiet list with
+plain titles ("Ran a command", "Edited"), an icon, a target and a time, and the line below it says
+what Hermes is doing now. When the turn finishes, the steps fold into "Worked for 23s · 4 steps";
+click it to open them again. A finished turn closes with "Delivered in 23s", whose tooltip has the
+tokens and Hermes's measured rate. Anything Hermes needs from you (an approval, a question, a
+password) is a card in the conversation, and a failed turn is a card with **Try again**.
 
-The startup screen is centered above the composer, with a staged logo/title/details entrance:
-the HERMES wordmark writes itself in, stroke by stroke in gold over its own faint outline, beside
-artwork adapted from Hermes Agent, project/model details, and three prompt suggestions.
-While Hermes works, a single line above the composer names what it is doing and for how long;
-when Hermes thinks in silence for a few seconds, its spinner gives way to the pen writing the H of
-the wordmark, again and again.
-Styling is scoped to this surface, so the surrounding Tern interface follows your theme.
+The message box holds the text, the attach button, the model, the thinking effort, the context in
+use and one round button that sends or stops. Below it are the project, the session's name and what
+Enter will do. Narrow panes drop the portrait's margin and the effort button first; send and stop
+always stay.
 
 ![Hermes startup](../assets/startup.png)
 
 [Startup entrance animation](../assets/entrance.gif).
 
-Code in replies is highlighted with Hermes's own palette, gold keywords beside sky-blue functions,
-sage strings, coral numbers and teal types, in a raised well with a gold edge and language label.
+The start screen asks "What would you like to work on?" over three suggestions and a button that
+continues the last session, set in Space Grotesk. Tern does not load fonts for a program, so
+`lettering.py` draws those words as images from the outlines in `design/lettering.json`; the plain
+words are kept as each image's description. The HERMES wordmark writes itself in beside artwork
+adapted from Hermes Agent.
+
+Code is highlighted with Hermes's own palette: gold keywords, sky-blue functions, sage strings and
+coral numbers. Tern 1.0.0 accepts a program's palette but does not apply it, so the stylesheet sets
+these colors itself. Styling is scoped to this surface, and the surrounding Tern interface keeps
+your theme.
 
 ### Continuous motion and visual demo
 
-Every step of a turn moves. Your message lifts into the transcript, and replies and tools rise in.
-Streamed text is released at an even pace however bursty the model's output, behind a gold block
-caret, and is written in gold ink that dries: the newest words appear in gold and settle into the
-text color within about half a second. A gold thread runs down the gutter through a turn's steps,
-gold while Hermes works and resting as a hairline afterwards. A finished
-turn closes with `☤ delivered · time · this turn's tokens · Hermes's measured rate`, a line a gold front writes on before it dries, and
-Hermes signs it with the wordmark's H, whose ink dries to faint when the next turn begins; turns
-longer than a minute also release a few sparks from the `☤`. A running tool's `●` breathes and the dots of
-its leader march toward its live timer; when it finishes, the `●` pops into its outcome color and
-one ring spreads out, and a failure also shakes its line once. A gold streak sweeps the composer's
-top edge while a turn runs. The wordmark, the signatures, the thread and every underline are drawn
-with one pen: the same stroke and ease. These effects respect Reduce Motion and, apart from the
-pen's strokes inside its images, pause in hidden panes.
+Messages rise in, streamed text is released at an even pace however bursty the model's output, and
+the newest words dry from gold into the text color. While Hermes thinks in silence for a few
+seconds, the spinner gives way to the pen writing the H of the wordmark, which also signs a finished
+turn. These effects respect Reduce Motion and pause in hidden panes, apart from the pen's strokes
+inside its images.
 
 `scripts/record_motion.py` writes the scenes behind the previews (`assets/startup.jsonl` and
 `assets/session.jsonl`); replay one with `surface-play "assets/session.jsonl" paced` in a
