@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from .rpc import unsupported
 from .sheet_views import sheet_rows, sheet_cursor
 
 
@@ -9,7 +10,7 @@ class Sheets:
     def model_event(self, action: str, value: str = "") -> None:
         """The model sheet's own events: `open` from the model segment, `pick` from a row,
         `confirm` from its switch key, `cancel` from its cancel key or the backdrop."""
-        if self.state.failed or self.switching:
+        if action != "cancel" and (self.state.failed or self.switching):
             return
         if action == "open":
             if self.state.session_id:
@@ -25,6 +26,34 @@ class Sheets:
             self.confirm_model()
         elif action == "cancel":
             self.state.close_sheet()
+        elif action == "context":
+            self.open_context()
+        elif action == "compress":
+            self.state.close_sheet()
+            self.run_command("/compress")
+
+    def open_context(self) -> None:
+        if not self.state.session_id:
+            self.state.add("notice", "/context needs Hermes, which is still starting.")
+            return
+        self.state.context = None
+        self.state.open_sheet("context")
+        self.request("session.context_breakdown", self.scoped())
+
+    def context_result(self, result: dict | None = None, error: Exception | None = None) -> None:
+        if not self.state.sheet or self.state.sheet.kind != "context":
+            return
+        if isinstance(result, dict):
+            self.state.context = result
+            self.state.touch()
+            return
+        self.state.close_sheet()
+        self.state.add(
+            "notice",
+            "This Hermes cannot show what fills its context."
+            if error and unsupported(error)
+            else "Hermes could not say what fills its context. Try /context again in a moment.",
+        )
 
     def sheet_key(self, item) -> bool:
         """The model sheet owns the keyboard while it is open: type to filter, arrows to move the
@@ -34,6 +63,12 @@ class Sheets:
             return False
         if sheet is None or item.ctrl or item.alt or item.meta:
             return False
+        if sheet.kind == "context":
+            if item.name in ("up", "down"):
+                return True
+            self.state.close_sheet()
+            # There is nothing to type here: a letter closes the sheet and starts your message.
+            return item.name in ("escape", "enter")
         if item.name == "escape":
             self.state.close_sheet()
         elif item.name == "enter":

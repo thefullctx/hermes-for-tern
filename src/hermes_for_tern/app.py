@@ -332,6 +332,8 @@ class App(Lifecycle, Attachments, Commands, Messages, Paths, Sheets, Sessions, R
                         self.asked.pop(future, None)  # the list keeps this pane's own commands
                     elif method == "complete.path":
                         self.listed(future)
+                    elif method == "session.context_breakdown":
+                        self.context_result()
                     elif method == "session.steer":
                         self.steered()
                     elif method == "session.resume" and self.switching:
@@ -457,6 +459,8 @@ class App(Lifecycle, Attachments, Commands, Messages, Paths, Sheets, Sessions, R
                     self.state.watch_tail(result)
                 elif method == "complete.path":
                     self.listed(future, result)
+                elif method == "session.context_breakdown":
+                    self.context_result(result)
                 elif method == "session.steer":
                     self.steered(result)
                 elif method in ("subagent.interrupt", "subagent.steer"):
@@ -472,6 +476,8 @@ class App(Lifecycle, Attachments, Commands, Messages, Paths, Sheets, Sessions, R
                     self.asked.pop(future, None)
                 elif method == "complete.path":
                     self.listed(future, error=exc)
+                elif method == "session.context_breakdown":
+                    self.context_result(error=exc)
                 elif method == "session.steer":
                     self.steered(error=exc)
                 elif method == "slash.exec" and getattr(exc, "code", None) in DISPATCH_CODES:
@@ -853,6 +859,8 @@ class App(Lifecycle, Attachments, Commands, Messages, Paths, Sheets, Sessions, R
                 self.state.touch()
             elif item.id == "dock.composer":
                 draft.edit(item)
+                if self.state.sheet and self.state.sheet.kind == "context":
+                    self.state.close_sheet()
                 if draft is self.draft:
                     self.import_dropped_image()
                 self.state.touch()

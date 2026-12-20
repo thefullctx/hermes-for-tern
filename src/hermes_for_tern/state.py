@@ -246,7 +246,7 @@ class Sheet:
     been typed to filter it, and the row the cursor sits on. `chosen` is the row's id — the model
     a switch sends, or the session a resume picks up."""
 
-    kind: str = "model"  # "model" or "sessions"
+    kind: str = "model"  # "model", "sessions" or "context"
     query: str = ""
     chosen: str = ""
     confirming: bool = False  # Hermes asked whether the expensive pick is worth it
@@ -351,6 +351,7 @@ class Conversation:
         # The model sheet over the dock, and Hermes's catalog it draws from (`model.options`).
         self.models: dict = {}
         self.sheet: Sheet | None = None
+        self.context: dict | None = None  # what fills the window, once Hermes has said
         # The watched delegated child (`subagent.tail`), when one is open.
         self.watch: Watch | None = None
         # The composer's live command list, while a `/command` is being typed.

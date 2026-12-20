@@ -34,8 +34,8 @@
   it (`session.steer`). The message stays queued until Hermes takes it. If Hermes cannot say whether it
   did, the queue pauses for you to decide, so nothing is sent twice. Messages with images wait for the
   turn to end.
-- Slash commands: Hermes's own (`/compress`, `/undo`, `/context`, `/usage`, `/plan`, `/goal`, …), your
-  skills, and this pane's `/model`, `/steer`, `/btw`, `/bg`, `/name`, `/resume`, `/cost`, `/doctor`, `/clear`, `/stop`,
+- Slash commands: Hermes's own (`/compress`, `/undo`, `/usage`, `/plan`, `/goal`, …), your
+  skills, and this pane's `/model`, `/steer`, `/btw`, `/bg`, `/name`, `/resume`, `/context`, `/cost`, `/doctor`, `/clear`, `/stop`,
   `/help` and `/quit`. Hermes runs its commands the way its own terminal does (`slash.exec`, then
   `command.dispatch` for skills and commands that need the live session) and refuses what may not run
   mid-turn itself. A short answer is a note; a long one folds to a few lines that open in place.
@@ -72,6 +72,9 @@
   narrows it. ↑/↓ move, Tab or Enter inserts, Escape puts it away. A folder opens in place; its first row
   uses the whole folder. `@diff` and `@staged` add your changes. Names with spaces are quoted, so Hermes
   reads them whole. Remote and sandboxed sessions list no files.
+- The context meter in the message box (or `/context`) opens what fills the window, largest part first.
+  Hermes estimates each part's size. From 80% full it offers **Compress the conversation**, which runs
+  Hermes's `/compress`. `/context all` still prints Hermes's own list of skills and tools.
 - **Copy** beside "Delivered" copies that turn's reply as Markdown, without its tools, through `pbcopy`,
   `wl-copy` or `xclip`. Over SSH, or with none of them, a notice says to select the text instead.
 - ↑ in an empty composer brings back your last message as you typed it, with its images.

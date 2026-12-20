@@ -22,6 +22,7 @@ COMMAND_ROWS = (
     ("/paste-image", "attach a clipboard image to this draft"),
     ("/name <title>", "name this session"),
     ("/resume [session]", "pick up an earlier session, by its id or title or from the list"),
+    ("/context", "what fills the context window; /context all lists every skill and tool"),
     ("/cost", "what this session has spent"),
     ("/doctor", "check launcher integrity, backend startup and compatibility"),
     ("/reconnect", "reconnect and resume without resending work"),
