@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Features
+
+- Correct Hermes while it works, without stopping it: press **Send now** on a waiting message, or type
+  `/steer <text>`.
+
 ## 0.1.3 — 2026-12-20
 
 ### New look

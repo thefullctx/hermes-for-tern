@@ -170,12 +170,13 @@ output; cleared/unloaded history and output Hermes did not store cannot be recon
 | Native selection / undo shortcuts | Handled through Tern's edit and undo events |
 
 The composer stays editable while Hermes works: `Enter` holds your message and sends it the moment
-the turn ends, rather than discarding it. Digits only pick a clarification option while the answer box
-is still empty, so typing a number into a free-text answer types a number. Approvals work the same way:
+the turn ends, rather than discarding it. **Send now** on a waiting message, or `/steer <text>`, gives it
+to Hermes with its next step, without stopping the turn. Digits only pick a clarification option while
+the answer box is still empty, so typing a number into a free-text answer types a number. Approvals work the same way:
 once you have started a message, digits and `Enter` belong to it, and the card's buttons and Escape
 still answer. `Enter` only ever allows once; anything broader takes its digit or a click.
 
-`/model`, `/btw`, `/bg`, `/name` (also `/title`), `/resume` (also `/sessions`), `/cost`, `/doctor`, `/clear`, `/stop`, `/help` and
+`/model`, `/steer`, `/btw`, `/bg`, `/name` (also `/title`), `/resume` (also `/sessions`), `/cost`, `/doctor`, `/clear`, `/stop`, `/help` and
 `/quit` (also `/exit`) are answered in the pane; every other slash command goes to Hermes, which runs
 it or says it does not know it. A command that is refused returns to the composer. A message that
 starts with a path, such as `/usr/local/bin`, is sent as a message. Nothing else typed after a `/` is sent to the model as a message.

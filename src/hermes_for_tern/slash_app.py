@@ -12,6 +12,7 @@ from .editor import Draft
 from .messages import Message
 from .transcript import markdown, matches
 from .slash_views import ALIASES, COMMAND_ROWS, slash_open, slash_rows, slash_typed
+from .state import QUEUE
 
 # The commands this pane answers itself; every other `/command` is Hermes's. What each does lives
 # beside the list that offers them, so `/help` cannot drift from the keyboard.
@@ -49,7 +50,7 @@ class Commands:
 
     def complete_command(self, row: dict, *, run: bool = False) -> None:
         """Put the row into the draft. Run it too when asked, unless it is one of this pane's
-        commands that needs its argument (`/btw`, `/bg`, `/name`): those wait for it."""
+        commands that needs its argument (`/steer`, `/btw`, `/bg`, `/name`): those wait for it."""
         start = row.get("from")
         if start is None:
             text = row["insert"] + " "
@@ -140,6 +141,8 @@ class Commands:
             self.state.add("notice", "Name the session with /name <title>.")
         elif text.startswith("/name "):
             self.rename_session(text[len("/name ") :].strip())
+        elif text.startswith("/steer "):
+            self.steer(text[len("/steer ") :].strip())
         elif text.startswith("/btw "):
             self.side_question(text[len("/btw ") :].strip())
         elif text.startswith("/bg "):
@@ -160,6 +163,27 @@ class Commands:
             self.doctor()
         else:
             self.hermes_command(text)
+
+    def steer(self, text: str) -> None:
+        """`/steer`: say something to the running turn, ahead of anything queued."""
+        state = self.state
+        problem = (
+            "Hermes is not working right now. Send this as a normal message."
+            if not state.busy
+            else "Hermes is still taking your last message. Try again in a moment."
+            if state.steering
+            else "The queue is full (8 messages). Remove a queued message first."
+            if len(state.queued) >= QUEUE
+            else ""
+        )
+        if problem:
+            state.add("notice", problem)
+            if text and not self.draft.text:
+                self.draft = Draft(text, len(text))
+            return
+        if text:
+            state.queued.insert(0, Message(text, (), state.stored_session_id))
+            self.steer_queued(0)
 
     def hermes_command(self, text: str) -> None:
         """Hand a slash command to Hermes, the way its own terminal does: `slash.exec` first, which

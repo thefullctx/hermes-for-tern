@@ -233,6 +233,7 @@ class App(Lifecycle, Attachments, Commands, Sheets, Sessions, Recovery):
                 self.resume_session,
                 self.local_action,
                 self.image_path if self.image_path_open else None,
+                self.steer_queued,
             )
         )
         if self.reveal:
@@ -279,11 +280,13 @@ class App(Lifecycle, Attachments, Commands, Sheets, Sessions, Recovery):
         if fresh:
             self.uncertain_work = False
             queued = list(self.state.queued)
+            steering = self.state.steering
             self.state.switched()
-            self.state.queued = queued
+            self.state.queued, self.state.steering = queued, steering
             self.state.stored_session_id = None
         self.pending.clear()
         self.request_sessions.clear()
+        self.unconfirmed_steer()
         self.asked.clear()
         self.model_asks.clear()
         self.completing = None
@@ -320,6 +323,8 @@ class App(Lifecycle, Attachments, Commands, Sheets, Sessions, Recovery):
                         self.backend.forget(future)
                     if method == "complete.slash":
                         self.asked.pop(future, None)  # the list keeps this pane's own commands
+                    elif method == "session.steer":
+                        self.steered()
                     elif method == "session.resume" and self.switching:
                         self.state.add("notice", f"Hermes did not pick up {self.switching!r} in time.")
                         self.switch_failed()
@@ -439,6 +444,8 @@ class App(Lifecycle, Attachments, Commands, Sheets, Sessions, Recovery):
                         self.state.touch()
                 elif method == "subagent.tail":
                     self.state.watch_tail(result)
+                elif method == "session.steer":
+                    self.steered(result)
                 elif method in ("subagent.interrupt", "subagent.steer"):
                     self.steer_result(method, result)
                 elif method == "complete.slash":
@@ -450,6 +457,8 @@ class App(Lifecycle, Attachments, Commands, Sheets, Sessions, Recovery):
             except Exception as exc:
                 if method == "complete.slash":
                     self.asked.pop(future, None)
+                elif method == "session.steer":
+                    self.steered(error=exc)
                 elif method == "slash.exec" and getattr(exc, "code", None) in DISPATCH_CODES:
                     self.dispatch(self.asked.pop(future, ""))
                 elif method in ("slash.exec", "command.dispatch"):
@@ -719,7 +728,7 @@ class App(Lifecycle, Attachments, Commands, Sheets, Sessions, Recovery):
                 self.state.add("notice", "Message held for the session being opened.")
             self.save_drafts(force=True)
             return
-        if self.state.busy or (self.state.queue_paused and self.state.queued):
+        if self.state.busy or self.state.steering or (self.state.queue_paused and self.state.queued):
             if self.state.queue(message):
                 self.draft = Draft()
                 self.state.draft_images = ()

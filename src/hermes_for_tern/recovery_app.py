@@ -6,6 +6,7 @@ import time
 
 from .editor import Draft
 from .messages import ImageRef, Message
+from .rpc import RpcError
 from .transcript import matches
 
 
@@ -21,6 +22,7 @@ class Recovery:
         self.delivery = None
         self.state.image_preparing = False
         self.state.add("error", message)
+        self.unconfirmed_steer()
         self.state.failed = True
         self.state.ready = False
         self.state.connection = "disconnected"
@@ -161,6 +163,7 @@ class Recovery:
             and not self.state.queue_paused
             and not self.switching
             and self.delivery is None
+            and self.state.steering is None
             and self.state.held_message is None
             and not self.state.busy
             and self.state.ready
@@ -168,6 +171,64 @@ class Recovery:
         ):
             message = self.state.take_queued()
             self.send_message(message)
+
+    def steer_queued(self, index: int) -> None:
+        """Send one queued message into the running turn, without stopping it. It stays queued, and
+        holds the queue, until Hermes says whether it took it: that is what prevents a double send."""
+        state = self.state
+        if not (0 <= index < len(state.queued)) or not state.ready or state.failed or self.switching:
+            return
+        message = state.queued[index]
+        if not state.busy or state.steering or message.images:
+            return
+        state.steering = message
+        self.request("session.steer", self.scoped(text=message.text))
+        state.touch()
+
+    def steered(self, result: dict | None = None, error: Exception | None = None) -> None:
+        """What became of it. Only an answer that says the text was not delivered lets it go again."""
+        message, self.state.steering = self.state.steering, None
+        if message is None:
+            return
+        held = any(queued is message for queued in self.state.queued)  # or discarded meanwhile
+        result = result if isinstance(result, dict) else {}
+        status = result.get("status")
+        # The shared gateway can reject a text its agent already read, and then says nothing of
+        # delivery. The older backend rejects only when no turn is running.
+        undelivered = status == "rejected" and (
+            result.get("delivered") is False or "authority_epoch" not in result
+        )
+        if status == "queued":
+            self.state.queued = [held for held in self.state.queued if held is not message]
+            self.state.add("steer", message.text)
+        elif not held:
+            pass
+        elif isinstance(error, RpcError):
+            unknown = error.code == -32601 or str(error) in ("invalid_params", "unknown_method")
+            self.state.add(
+                "notice",
+                "This Hermes cannot take a message while it works. Yours is still queued."
+                if unknown
+                else f"Hermes could not take that message now ({error}). It is still queued.",
+            )
+        elif not undelivered:
+            self.state.steering = message
+            self.unconfirmed_steer()
+        self.send_queued()
+        self.state.touch()
+        self.save_drafts(force=True)
+
+    def unconfirmed_steer(self) -> None:
+        """Hermes may have read the message: only you can tell whether to send it again."""
+        if self.state.steering is None:
+            return
+        self.state.steering = None
+        self.state.queue_paused = True
+        self.state.add(
+            "notice",
+            "Hermes did not confirm that message and may already have it. The queue is paused: "
+            "remove the message, or continue the queue to send it again.",
+        )
 
     def show_row(self, row) -> None:
         """Open a row a search landed on, and the steps it is folded into, then scroll to it."""

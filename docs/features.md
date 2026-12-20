@@ -30,8 +30,12 @@
   only the ones a key can reach are numbered.
 - Follow-ups composed while Hermes works are queued and sent when the turn ends, shown above the
   message box as "Next", up to eight messages. A full queue leaves the next message in the composer.
+- **Send now** on a waiting message, or `/steer <text>`, corrects Hermes while it works, without stopping
+  it (`session.steer`). The message stays queued until Hermes takes it. If Hermes cannot say whether it
+  did, the queue pauses for you to decide, so nothing is sent twice. Messages with images wait for the
+  turn to end.
 - Slash commands: Hermes's own (`/compress`, `/undo`, `/context`, `/usage`, `/plan`, `/goal`, …), your
-  skills, and this pane's `/model`, `/btw`, `/bg`, `/name`, `/resume`, `/cost`, `/doctor`, `/clear`, `/stop`,
+  skills, and this pane's `/model`, `/steer`, `/btw`, `/bg`, `/name`, `/resume`, `/cost`, `/doctor`, `/clear`, `/stop`,
   `/help` and `/quit`. Hermes runs its commands the way its own terminal does (`slash.exec`, then
   `command.dispatch` for skills and commands that need the live session) and refuses what may not run
   mid-turn itself. A short answer is a note; a long one folds to a few lines that open in place.
@@ -61,7 +65,7 @@
   with what it does, Hermes's commands and your skills included (`complete.slash`), and each letter
   narrows it; once a command takes an argument it offers Hermes's choices for that (`/personality `).
   The rest of the highlighted command shows faintly after the caret. ↑/↓ move, Tab completes, Enter
-  runs it (`/btw`, `/bg` and `/name` wait for their argument instead), and Escape puts it away. Commands
+  runs it (`/steer`, `/btw`, `/bg` and `/name` wait for their argument instead), and Escape puts it away. Commands
   that would swap the session out from under the pane, or that drive Hermes's own terminal display,
   are left out; a slash mid-draft stays a slash.
 - The thinking effort beside the model name: seven levels from `off` to `max`, stepped by pressing

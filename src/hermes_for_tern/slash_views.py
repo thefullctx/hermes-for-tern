@@ -15,6 +15,7 @@ from .state import Conversation
 # list and `/help` both read it, so they cannot drift apart.
 COMMAND_ROWS = (
     ("/model", "switch the model over Hermes's catalog; /model <name> skips the sheet"),
+    ("/steer <text>", "tell Hermes something while it works, without stopping it"),
     ("/btw <question>", "ask beside the running turn"),
     ("/bg <task>", "hand Hermes a task on a fresh agent"),
     ("/attach [path]", "attach a PNG or JPEG image to this draft"),

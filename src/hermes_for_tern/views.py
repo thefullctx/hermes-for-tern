@@ -380,6 +380,7 @@ def view(
     resume: Callable | None = None,
     action: Callable | None = None,
     image_path: Draft | None = None,
+    send_now: Callable | None = None,
 ) -> dict:
     assets = assets or {}
     action = action or (lambda _: None)
@@ -599,6 +600,18 @@ def view(
                 if len(state.queued) > 1
                 else None,
                 pressable(
+                    "Send now",
+                    class_="hft-now",
+                    label="Send this message into the running turn",
+                    title="Hermes reads it with its next step, without stopping",
+                    fn=lambda i=index: send_now(i),
+                    key="now",
+                )
+                if send_now and state.busy and state.steering is None and not held.images
+                else None,
+                ui.text("Sending…", role="queued-sending", key="sending")
+                if held is state.steering
+                else pressable(
                     ui.icon("x", key="icon"),
                     class_="hft-round",
                     label="Remove queued message",

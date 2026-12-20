@@ -434,6 +434,14 @@ def transcript_row(
             role="tool",
             on_toggle=lambda e: fold(row, state, e.collapsed),
         )
+    if row.kind == "steer":
+        return ui.card(
+            ui.text(row.text, key="body"),
+            ui.text("Sent while Hermes worked", role="steer-note", key="note"),
+            variant="bare",
+            role="message-user",
+            key=row.key,
+        )
     if row.kind == "user":
         return ui.card(
             ui.text(row.text, key="body"),
