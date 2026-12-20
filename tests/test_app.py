@@ -553,7 +553,7 @@ def test_typing_a_slash_shows_the_list_and_each_letter_narrows_it():
     type_text(instance, "/")
     assert instance.draft.text == "/"  # the slash stays in the composer
     # this pane's commands show at once, before Hermes answers
-    assert [row["name"] for row in slash_rows(instance.state, "/")][:3] == ["/model", "/btw", "/bg"]
+    assert [row["name"] for row in slash_rows(instance.state, "/")][:3] == ["/model", "/steer", "/btw"]
     assert instance.backend.requests[-1][:2] == ("complete.slash", {"session_id": "live", "text": "/"})
     answer(instance, "complete.slash", HERMES_ITEMS)
     names = [row["name"] for row in slash_rows(instance.state, "/")]

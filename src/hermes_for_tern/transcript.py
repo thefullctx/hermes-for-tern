@@ -46,8 +46,8 @@ def markdown(state: Conversation) -> str:
         "",
     ]
     for row in state.rows:
-        if row.kind in ("user", "assistant"):
-            lines += [f"## {'You' if row.kind == 'user' else 'Hermes'}", "", row.text, ""]
+        if row.kind in ("user", "steer", "assistant"):
+            lines += [f"## {'Hermes' if row.kind == 'assistant' else 'You'}", "", row.text, ""]
             for image in row.images:
                 lines += [
                     f"Image: {image.name} ({image.media}, {image.width} × {image.height}, {image.size} bytes). Image bytes are not embedded in this Markdown export.",

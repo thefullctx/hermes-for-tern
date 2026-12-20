@@ -291,6 +291,20 @@ class Adapter:
             self.admissions[sid] = dict(result)
             # Admission is durable and images are bound to that input, including while queued.
             return {**result, "status": "streaming"}
+        elif method == "session.steer":
+            own = self.admissions.get(sid)
+            generation = self.sessions.get(sid, {}).get("execution_generation")
+            receipt = {"status": "started", "execution_generation": generation}
+            if own:
+                receipt = await self.scoped(
+                    "prompt.receipt", {"session_id": sid, "admission_id": own["admission_id"]}
+                )
+            if receipt.get("status") == "terminal":
+                return {"status": "rejected", "text": params.get("text", ""), "delivered": False}
+            # Whatever runs now is not our turn, or not one we can name: say nothing to it.
+            if receipt.get("status") != "started" or type(receipt.get("execution_generation")) is not int:
+                raise RpcError({"code": -32000, "message": "your turn has not started yet"})
+            params["execution_generation"] = receipt["execution_generation"]
         elif method == "session.interrupt":
             own = self.admissions.get(sid)
             if own:

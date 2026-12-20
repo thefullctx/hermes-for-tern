@@ -328,6 +328,7 @@ class Conversation:
         self.musing = False
         # Follow-ups composed while Hermes works, sent the moment the turn ends.
         self.queued: list[Message] = []
+        self.steering: Message | None = None  # the queued one on its way into the running turn
         # Thinking effort: the level the ring shows, and when its name last floated.
         self.effort: str = "off"
         self.effort_notice: float | None = None
@@ -419,7 +420,7 @@ class Conversation:
 
     def unqueue(self, index: int) -> None:
         """Drop one held follow-up: a thought can be taken back before the turn ends."""
-        if 0 <= index < len(self.queued):
+        if 0 <= index < len(self.queued) and self.queued[index] is not self.steering:
             del self.queued[index]
             self.touch()
 
@@ -908,6 +909,7 @@ class Conversation:
         self.turn_started = None
         self.questions.clear()
         self.queued.clear()
+        self.steering = None
         self.search_query = ""
         self.search_index = 0
         self.watch = None
