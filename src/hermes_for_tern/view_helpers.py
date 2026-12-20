@@ -27,3 +27,24 @@ def button(
         attrs={"aria-disabled": disabled},
         key=key,
     )
+
+
+def pressable(
+    *children,
+    class_: str,
+    label: str,
+    fn: Callable | None,
+    key: str,
+    role: str | None = None,
+    title: str | None = None,
+):
+    """A button drawn by its own class, with `label` for a screen reader when it shows only an icon."""
+    return ui.html.button(
+        *children,
+        class_=class_,
+        on_click=(lambda _: fn()) if fn else None,
+        attrs={"aria-label": label, "aria-disabled": fn is None},
+        title=title,
+        role=role,
+        key=key,
+    )

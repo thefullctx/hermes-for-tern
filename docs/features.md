@@ -3,15 +3,16 @@
 - Native conversation UI with streamed Markdown and code blocks.
 - Multi-turn conversations using the real Hermes backend and existing tools.
 - Native tool rows with folded output, duration, outcome and optional diffs.
-- Reasoning as a thought in faint gold ink that fades and folds to `◇ pondered for 6s` when the answer
+- Reasoning in faint text that folds to "Thought for 6s" when the answer
   starts (Hermes sends reasoning when its `display.show_reasoning` setting is on).
-- Hermes's todo list as the turn's errands: one row whose items dry from gold as they are done, and a
-  pill above the composer whose gold ring fills and seals, signed with Hermes's H, when all are
-  delivered.
-- Context use as a gold hairline on the composer's top edge, amber from 80% and red from 95%.
+- Hermes's todo list as one step whose items are ticked off, with a pill beside the working line that
+  shows the progress and the current item.
+- Context use in the message box, amber from 80% and red from 95%.
+- Steps that fold into "Worked for 23s · 4 steps" when the turn finishes. `/find` opens the fold a match
+  is in.
 - Search results (`search_files`) as a file tree with line numbers, each match underlined in gold ink
   that draws itself in.
-- Failed turns as `✗ Undelivered`, underlined in red ink, with the provider's code, and a `retry ⏎` key when Hermes marks the
+- Failed turns as "This reply didn’t arrive", with the provider's code, and a **Try again** button when Hermes marks the
   failure retryable (Enter in an empty composer retries too). Hermes's error surface names the fix
   first — sign in again, the environment variable to set, or when the limit lifts — so a failure it
   did not mark retryable says so rather than offering a key that cannot work.
@@ -28,20 +29,20 @@
   selecting an option while the answer box is still empty. Choices past the ninth stay clickable;
   only the ones a key can reach are numbered.
 - Follow-ups composed while Hermes works are queued and sent when the turn ends, shown above the
-  composer as `queued · …` up to eight messages. A full queue leaves the next message in the composer.
+  message box as "Next", up to eight messages. A full queue leaves the next message in the composer.
 - Slash commands: Hermes's own (`/compress`, `/undo`, `/context`, `/usage`, `/plan`, `/goal`, …), your
   skills, and this pane's `/model`, `/btw`, `/bg`, `/name`, `/resume`, `/cost`, `/doctor`, `/clear`, `/stop`,
   `/help` and `/quit`. Hermes runs its commands the way its own terminal does (`slash.exec`, then
   `command.dispatch` for skills and commands that need the live session) and refuses what may not run
   mid-turn itself. A short answer is a note; a long one folds to a few lines that open in place.
   `/doctor` checks launcher integrity, backend startup, the capability exchange and Tern components in the background.
-- The model sheet: `/model` (or a click on the model name in the status strip) opens Hermes's whole
+- The model sheet: `/model` (or a click on the model name in the message box) opens Hermes's whole
   catalog as a native sheet over the composer — every model of every provider, with its price and
   the credential a provider without one needs, under a heading per provider. A search field at the
   top shows what you type: typing filters, arrows move, `Enter` switches,
   `Escape` to put it away; clicking a row switches straight away. `/model <name>` switches without
   the sheet. A model Hermes calls expensive asks first; a pick made mid-turn is held for the next
-  turn start and says so, and the status strip follows what Hermes reports back.
+  turn start and says so, and the message box follows what Hermes reports back.
 - A watched subagent: click a child's row to open its live transcript (`subagent.tail`, refreshed),
   with interrupt and a line to steer it (`subagent.steer`; a child past its last tool batch misses it,
   which the dispatch says). Steer is typed while watching, `Enter` sends, `Escape` stops watching.
@@ -52,9 +53,9 @@
 - `/btw <question>` asks Hermes beside the work it is doing, over a snapshot of the conversation; the
   answer arrives as a dispatch. `/bg <task>` hands it a task on a fresh agent, answered when done.
 - The session's name: `/name <title>` names it through Hermes (which owns titles and echoes them
-  back, including when its auto-titler renames it). It sits on the startup screen's context line and,
-  quietly, on the status strip.
-- Follow-ups held while Hermes works can be taken back: each `queued · …` row carries its own `✕`,
+  back, including when its auto-titler renames it). It sits below
+  the message box.
+- Follow-ups held while Hermes works can be taken back: each waiting message has its own `✕`,
   so a thought typed by mistake never has to be sent.
 - A live command list in the composer: typing `/` opens a list right above it, one line per command
   with what it does, Hermes's commands and your skills included (`complete.slash`), and each letter
@@ -63,12 +64,12 @@
   runs it (`/btw`, `/bg` and `/name` wait for their argument instead), and Escape puts it away. Commands
   that would swap the session out from under the pane, or that drive Hermes's own terminal display,
   are left out; a slash mid-draft stays a slash.
-- A thinking-effort ring beside the model name: seven levels from `off` to `max`, stepped by pressing
-  the ring, with the new level floating above the composer under a lamp. The ring sends
+- The thinking effort beside the model name: seven levels from `off` to `max`, stepped by pressing
+  it, with the new level floating above the composer under a lamp. It sends
   `config.set` with `key: "reasoning"` and follows the level Hermes echoes back in `session.info`.
-  The ring's `off` travels as Hermes's `none`, because Hermes reads `off` as a display word that
-  hides reasoning without stopping thinking. Hermes also has an `ultra` above `max` that Tern's
-  ring cannot draw, so it is unreachable from here. Hermes offers no way to ask which levels a
+  `off` travels as Hermes's `none`, because Hermes reads `off` as a display word that
+  hides reasoning without stopping thinking. Hermes also has an `ultra` above `max`, which is not offered
+  here. Hermes offers no way to ask which levels a
   model honours; it clamps silently to the nearest weaker level and reports the result as
   `reasoning_effort_wire`, which the lamp shows when it differs from what was asked for.
 - Tool output longer than 48,000 characters says how much was left out rather than truncating silently.

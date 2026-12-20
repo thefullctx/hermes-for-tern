@@ -119,8 +119,7 @@ class Commands:
             self.state.search_index = 0
             found = matches(self.state)
             if found:
-                found[0].collapsed = False
-                self.reveal = found[0].key
+                self.show_row(found[0])
             self.state.touch()
         elif name == "/export":
             self.export_transcript(rest.strip())

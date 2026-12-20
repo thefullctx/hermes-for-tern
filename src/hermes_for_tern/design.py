@@ -54,7 +54,10 @@ def images() -> dict[str, bytes]:
         found[f"monogram-{use}"] = monogram.replace(
             'class="hft-mono"', f'class="hft-mono hft-mono-{use}"'
         ).encode()
-    return found
+    from .lettering import WORDS, letter
+
+    drawn = {f"word-{name}": letter(*word) for name, word in WORDS.items()}
+    return found | {name: svg[0] for name, svg in drawn.items() if svg}
 
 
 def send_assets(session) -> dict[str, str]:

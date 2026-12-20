@@ -169,6 +169,12 @@ class Recovery:
             message = self.state.take_queued()
             self.send_message(message)
 
+    def show_row(self, row) -> None:
+        """Open a row a search landed on, and the steps it is folded into, then scroll to it."""
+        row.collapsed = False
+        self.state.unfolded.add(row.key)
+        self.reveal = row.key
+
     def local_action(self, action: str) -> None:
         if action.startswith("image-"):
             self.attachment_action(action)
@@ -196,8 +202,7 @@ class Recovery:
                 self.state.search_index = (
                     self.state.search_index + (1 if action == "find-next" else -1)
                 ) % len(found)
-                found[self.state.search_index].collapsed = False
-                self.reveal = found[self.state.search_index].key
+                self.show_row(found[self.state.search_index])
                 self.state.touch()
         elif action == "find-close":
             self.state.search_query = ""

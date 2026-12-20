@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### New look
+
+- Hermes is now drawn as a chat instead of a console: your messages are bubbles, replies sit under
+  Hermes's portrait in a proportional face, and monospace is kept for code.
+- A turn's steps fold into one line ("Worked for 23s · 4 steps") when it finishes.
+- The message box holds the attach button, model, thinking effort, context use and one send or stop
+  button. The status strip is gone.
+- A new start screen with three suggestions and a button that continues the last session.
+- Plainer words: "Try again", "This reply didn’t arrive", "Allow Hermes to run this command?".
+- `/find` shows the line that matched and opens the steps it is folded into.
+
 ### Fixes
 
 - Typing a message no longer answers a pending approval. Digits and Enter belong to the message once

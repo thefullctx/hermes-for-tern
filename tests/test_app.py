@@ -817,8 +817,8 @@ def test_a_new_session_offers_the_last_one_on_the_welcome():
     built = View.build(
         view(instance.state, Draft(), Draft(), Path("/p"), *[lambda *a: None] * 5, resume=picked.append)
     )
-    node = built.nodes()["layer.stage.welcome.suggestions.continue"]
-    assert built.nodes()["layer.stage.welcome.suggestions.continue.label"].wire()["p"]["text"] == (
+    node = built.nodes()["layer.stage.welcome.continue"]
+    assert built.nodes()["layer.stage.welcome.continue.label"].wire()["p"]["text"] == (
         "Continue “Flaky test hunt”"
     )
     node.handlers["action:click"](None)

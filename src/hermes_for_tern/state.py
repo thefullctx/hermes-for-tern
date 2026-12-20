@@ -298,6 +298,7 @@ class Conversation:
         self.recovery_label = ""
         self.search_query = ""
         self.search_index = 0
+        self.unfolded: set[str] = set()  # rows whose finished turn's steps are open
         self.activity = "Connecting to Hermes"
         self.usage: dict = {}  # the session's running totals, as Hermes last reported them
         self._turn_base: int | None = 0  # its token total when this turn began; None when unknown
@@ -425,6 +426,7 @@ class Conversation:
     def clear(self) -> None:
         """Empty the transcript in place; the session and the backend's own history carry on."""
         self.rows.clear()
+        self.unfolded.clear()
         self.tools.clear()
         self.agents.clear()
         self.todos.clear()

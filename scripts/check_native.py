@@ -217,7 +217,7 @@ class Check:
                     ]
                 )
                 self.scenario(f"account signed-in\nsize 1200 900\nready\nrun {json.dumps(command)}")
-                self.wait("What would you like to work on?")
+                self.wait("Message Hermes")
                 deadline = time.monotonic() + 5
                 while not frontend_state.exists():
                     if time.monotonic() >= deadline:
@@ -288,14 +288,14 @@ class Check:
                 self.scenario("key meta+v")
                 self.wait("Remove")
                 self.send("queued with image")
-                self.wait("queued ·")
+                self.wait("Next")
                 self.scenario("key escape")
                 self.wait("Queue paused")
                 self.wait("Stopped")
                 self.click("Continue queue")
                 self.wait("Received: queued with image · images=1")
                 self.send("approval")
-                self.wait("Permission needed")
+                self.wait("Allow Hermes to")
                 self.scenario('shot "approval"\nkey enter')
                 self.wait("Native answer received.")
                 self.send("clarify")
@@ -305,7 +305,7 @@ class Check:
                 self.send("wait")
                 self.wait("Waiting for Stop")
                 self.send("follow-up after review")
-                self.wait("queued ·")
+                self.wait("Next")
                 self.scenario("key escape")
                 self.wait("Queue paused")
                 self.scenario('shot "queue-paused"')
@@ -329,7 +329,7 @@ class Check:
                 self.send("wait")
                 self.wait("Waiting for Stop")
                 self.send("survives restart")
-                self.wait("queued ·")
+                self.wait("Next")
                 self.scenario("key escape")
                 self.wait("Queue paused")
                 self.scenario('type "unsent draft after restart"')
