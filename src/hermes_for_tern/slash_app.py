@@ -131,6 +131,12 @@ class Commands:
             self.exit = True
         elif text == "/model":
             self.model_event("open")
+        elif text == "/undo":
+            self.undo()
+        elif text.startswith("/undo "):
+            self.state.add(
+                "notice", "Undo takes back one turn at a time. Type /undo, and again for the one before."
+            )
         elif text == "/context":
             self.model_event("context")
         elif text.startswith("/model "):

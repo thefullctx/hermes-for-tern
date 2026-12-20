@@ -14,6 +14,7 @@ from tern_sdk import ui
 from .lettering import CONTINUE, LINE, WORDS
 from .view_helpers import button as button, pressable
 from .context_views import context_sheet
+from .undo_views import files_sheet
 from .path_views import path_list, path_open
 from .slash_views import (
     COMMAND_ROWS as COMMAND_ROWS,
@@ -403,7 +404,10 @@ def view(
         (
             key,
             turn_nodes(
-                rows, state, lambda row: transcript_row(row, state, retry, assets, watch, copy), assets
+                rows,
+                state,
+                lambda row: transcript_row(row, state, retry, assets, watch, copy, action),
+                assets,
             ),
         )
         for key, rows in turns
@@ -551,6 +555,7 @@ def view(
                 )
             )
         dock.append(context_sheet(state, model))
+        dock.append(files_sheet(state, action))
         dock.append(slash_list(state, draft, commands) or path_list(state, draft, files))
     dock.append(
         ui.editor(
@@ -747,7 +752,7 @@ def view(
                     " hft-tucked"
                     if slash_open(state, draft)
                     or path_open(state, draft)
-                    or (state.sheet and state.sheet.kind == "context")
+                    or (state.sheet and state.sheet.kind in ("context", "files"))
                     or state.draft_images
                     or image_path is not None
                     else ""

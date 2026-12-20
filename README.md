@@ -178,7 +178,7 @@ the answer box is still empty, so typing a number into a free-text answer types 
 once you have started a message, digits and `Enter` belong to it, and the card's buttons and Escape
 still answer. `Enter` only ever allows once; anything broader takes its digit or a click.
 
-`/model`, `/steer`, `/btw`, `/bg`, `/name` (also `/title`), `/resume` (also `/sessions`), `/context`, `/cost`, `/doctor`, `/clear`, `/stop`, `/help` and
+`/model`, `/steer`, `/btw`, `/bg`, `/name` (also `/title`), `/resume` (also `/sessions`), `/undo`, `/context`, `/cost`, `/doctor`, `/clear`, `/stop`, `/help` and
 `/quit` (also `/exit`) are answered in the pane; every other slash command goes to Hermes, which runs
 it or says it does not know it. A command that is refused returns to the composer. A message that
 starts with a path, such as `/usr/local/bin`, is sent as a message. Nothing else typed after a `/` is sent to the model as a message.

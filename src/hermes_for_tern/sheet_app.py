@@ -69,6 +69,8 @@ class Sheets:
             self.state.close_sheet()
             # There is nothing to type here: a letter closes the sheet and starts your message.
             return item.name in ("escape", "enter")
+        if sheet.kind == "files":
+            return self.files_key(item)
         if item.name == "escape":
             self.state.close_sheet()
         elif item.name == "enter":

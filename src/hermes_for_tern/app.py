@@ -25,6 +25,7 @@ from .slash_app import (
 from .sheet_app import Sheets
 from .session_app import Sessions, SESSIONS as SESSIONS
 from .recovery_app import Recovery
+from .undo_app import Undo
 from .messages import ImageRef as ImageRef, Message
 from .editor import Draft
 from .images import dropped_image_path
@@ -59,7 +60,7 @@ def is_command(text: str) -> bool:
 DIGITS = "123456789"
 
 
-class App(Lifecycle, Attachments, Commands, Messages, Paths, Sheets, Sessions, Recovery):
+class App(Lifecycle, Attachments, Commands, Messages, Paths, Sheets, Sessions, Recovery, Undo):
     def __init__(self, session, command: list[str], cwd: Path, options: dict):
         self.session = session
         self.command = command
@@ -334,6 +335,12 @@ class App(Lifecycle, Attachments, Commands, Messages, Paths, Sheets, Sessions, R
                         self.listed(future)
                     elif method == "session.context_breakdown":
                         self.context_result()
+                    elif method == "session.undo":
+                        self.undo_result()
+                    elif method == "rollback.restore":
+                        self.restore_result()
+                    elif method in ("rollback.list", "rollback.diff"):
+                        self.files_failed()
                     elif method == "session.steer":
                         self.steered()
                     elif method == "session.resume" and self.switching:
@@ -461,6 +468,14 @@ class App(Lifecycle, Attachments, Commands, Messages, Paths, Sheets, Sessions, R
                     self.listed(future, result)
                 elif method == "session.context_breakdown":
                     self.context_result(result)
+                elif method == "session.undo":
+                    self.undo_result(result)
+                elif method == "rollback.list":
+                    self.checkpoints(result)
+                elif method == "rollback.diff":
+                    self.diff_result(self.asked.pop(future, None), result)
+                elif method == "rollback.restore":
+                    self.restore_result(result)
                 elif method == "session.steer":
                     self.steered(result)
                 elif method in ("subagent.interrupt", "subagent.steer"):
@@ -478,6 +493,12 @@ class App(Lifecycle, Attachments, Commands, Messages, Paths, Sheets, Sessions, R
                     self.listed(future, error=exc)
                 elif method == "session.context_breakdown":
                     self.context_result(error=exc)
+                elif method == "session.undo":
+                    self.undo_result(error=exc)
+                elif method == "rollback.restore":
+                    self.restore_result(error=exc)
+                elif method in ("rollback.list", "rollback.diff"):
+                    self.files_failed(exc)
                 elif method == "session.steer":
                     self.steered(error=exc)
                 elif method == "slash.exec" and getattr(exc, "code", None) in DISPATCH_CODES:
@@ -690,6 +711,8 @@ class App(Lifecycle, Attachments, Commands, Messages, Paths, Sheets, Sessions, R
 
     def retry(self) -> None:
         """Send the last prompt again after a retryable failure."""
+        if self.waiting("session.undo", "rollback.restore"):
+            return
         if self.state.can_retry and not self.switching and not self.state.held_message:
             self.send_message(self.state.last_message or Message(self.state.last_prompt))
 
@@ -735,6 +758,11 @@ class App(Lifecycle, Attachments, Commands, Messages, Paths, Sheets, Sessions, R
             self.state.add(
                 "notice",
                 "Restore or discard the retained message before sending another. Your draft is unchanged.",
+            )
+            return
+        if self.waiting("session.undo", "rollback.restore"):
+            self.state.add(
+                "notice", "Hermes is still undoing. Send this in a moment; your draft is unchanged."
             )
             return
         message = Message(text, self.state.draft_images, self.switching or self.state.stored_session_id)
@@ -859,7 +887,7 @@ class App(Lifecycle, Attachments, Commands, Messages, Paths, Sheets, Sessions, R
                 self.state.touch()
             elif item.id == "dock.composer":
                 draft.edit(item)
-                if self.state.sheet and self.state.sheet.kind == "context":
+                if self.state.sheet and self.state.sheet.kind in ("context", "files"):
                     self.state.close_sheet()
                 if draft is self.draft:
                     self.import_dropped_image()

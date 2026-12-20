@@ -645,7 +645,7 @@ def test_skills_go_through_command_dispatch_and_send_what_they_expand_to():
 
 def test_hermes_refusals_and_prefills_are_shown_as_hermes_says_them():
     instance = ready_app()
-    instance.run_command("/undo")
+    instance.run_command("/retry")
     answer(instance, "slash.exec", error={"code": 4018, "message": "pending input"})
     answer(
         instance,
