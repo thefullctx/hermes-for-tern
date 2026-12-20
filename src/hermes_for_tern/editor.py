@@ -54,6 +54,18 @@ class Draft:
         if event.cursor is not None:
             self.cursor = codepoint_at(self.text, event.cursor)
 
+    def line(self, step: int) -> int:
+        """The cursor one line up or down, in the same column; past the first or last line, its end."""
+        starts = [0] + [index + 1 for index, char in enumerate(self.text) if char == "\n"]
+        now = sum(start <= self.cursor for start in starts) - 1
+        to = now + step
+        if to < 0:
+            return 0
+        if to >= len(starts):
+            return len(self.text)
+        end = starts[to + 1] - 1 if to + 1 < len(starts) else len(self.text)
+        return min(end, starts[to] + self.cursor - starts[now])
+
     def key(self, key: Key) -> None:
         if key.name == "paste" and key.text:
             self.insert(key.text)
@@ -71,6 +83,8 @@ class Draft:
             self.cursor = max(0, self.cursor - 1)
         elif key.name == "right" or (key.ctrl and key.name == "f"):
             self.cursor = min(len(self.text), self.cursor + 1)
+        elif key.name in ("up", "down"):
+            self.cursor = self.line(-1 if key.name == "up" else 1)
         elif key.name == "home" or (key.ctrl and key.name == "a"):
             self.cursor = 0
         elif key.name == "end" or (key.ctrl and key.name == "e"):

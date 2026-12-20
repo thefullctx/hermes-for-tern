@@ -262,6 +262,7 @@ class Commands:
         self.state.begin(shown)
         self.state.last_prompt = message
         self.state.last_message = Message(message)
+        self.state.recall = Message(command)
         self.inflight = Message(command)
         self.prompt = self.request("prompt.submit", self.scoped(text=message))
 

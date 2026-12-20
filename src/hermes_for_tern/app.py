@@ -12,6 +12,7 @@ from pathlib import Path
 from tern_sdk import EditEvent, ErrorEvent, FocusEvent, GoneEvent, Key, SendEvent, UndoEvent, VisibleEvent
 
 from .attachment_app import Attachments
+from .message_app import Messages
 from .path_app import Paths
 from .slash_app import (
     Commands,
@@ -58,7 +59,7 @@ def is_command(text: str) -> bool:
 DIGITS = "123456789"
 
 
-class App(Lifecycle, Attachments, Commands, Paths, Sheets, Sessions, Recovery):
+class App(Lifecycle, Attachments, Commands, Messages, Paths, Sheets, Sessions, Recovery):
     def __init__(self, session, command: list[str], cwd: Path, options: dict):
         self.session = session
         self.command = command
@@ -237,6 +238,7 @@ class App(Lifecycle, Attachments, Commands, Paths, Sheets, Sessions, Recovery):
                 self.image_path if self.image_path_open else None,
                 self.steer_queued,
                 self.pick_path,
+                self.copy_reply,
             )
         )
         if self.reveal:
@@ -316,7 +318,7 @@ class App(Lifecycle, Attachments, Commands, Paths, Sheets, Sessions, Recovery):
                 self.request_sessions.pop(future, None)
                 self.asked.pop(future, None)
                 continue
-            if self.state.failed and method != "local.doctor":
+            if self.state.failed and not method.startswith("local."):
                 self.request_sessions.pop(future, None)
                 self.asked.pop(future, None)
                 continue
@@ -429,6 +431,8 @@ class App(Lifecycle, Attachments, Commands, Paths, Sheets, Sessions, Recovery):
                         self.request("session.list", self.profiled(limit=SESSIONS))
                     if self.demo_duration is not None:
                         self.submit(f"Run a {self.demo_duration:g}-second simulated visual demo.")
+                elif method == "local.copy":
+                    self.copy_result(result)
                 elif method == "local.doctor":
                     for line in result:
                         self.state.add("notice", line)
@@ -830,7 +834,7 @@ class App(Lifecycle, Attachments, Commands, Paths, Sheets, Sessions, Recovery):
                 pass
             elif self.watch_key(item):
                 pass
-            elif self.choose_by_key(item):
+            elif self.choose_by_key(item) or self.recall_key(item):
                 pass
             elif item.name == "escape":
                 question = self.state.secret()

@@ -10,8 +10,9 @@ from tern_sdk import ui
 
 from .editor import utf16_len
 from .messages import ImageRef
+from .transcript import reply_before
 from .state import Agent, Conversation, Dispatch, Question, Row
-from .view_helpers import button
+from .view_helpers import button, pressable
 
 # Keys that pick a question's choice, in the order the card shows them.
 DIGITS = "123456789"
@@ -387,6 +388,7 @@ def transcript_row(
     retry: Callable | None = None,
     assets: dict[str, str] | None = None,
     watch: Callable | None = None,
+    copy: Callable | None = None,
 ):
     if row.kind == "thought":
         return thought(row, state)
@@ -482,9 +484,23 @@ def transcript_row(
             (r for r in reversed(state.rows) if r.kind == "delivered"), None
         )
         signed = signature(assets, "signed" if latest else "dry", 12, role="signature")
-        if not signed:
+        done = state.copied == row.key
+        take = (
+            pressable(
+                ui.icon("check" if done else "copy", key="icon"),
+                "Copied" if done else "Copy",
+                class_="hft-copy",
+                label="Reply copied" if done else "Copy this reply",
+                title="Copy this reply as Markdown",
+                fn=lambda: copy(row.key),
+                key="copy",
+            )
+            if copy and reply_before(state, row)
+            else None
+        )
+        if not signed and not take:
             return note
-        return ui.row(note, signed, role="delivered-line", key=f"{row.key}-signed")
+        return ui.row(note, signed, take, role="delivered-line", key=f"{row.key}-signed")
     return ui.text(row.text, role="notice", key=row.key)
 
 
