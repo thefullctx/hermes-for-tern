@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Fixes
+
+- Starting in a project that has a file named like a Python module, such as `json.py`, no longer runs that
+  file. Wrappers that are already installed are covered too.
+
 ## 0.1.4 — 2026-12-20
 
 ### Features

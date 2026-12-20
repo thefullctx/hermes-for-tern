@@ -17,6 +17,9 @@ import tern_sdk
 from . import __version__
 
 MARKER = "# hermes-for-tern managed launcher"
+# Python's `-m` looks for modules in the current folder first: a project's own json.py would run as ours.
+# A flag rather than PYTHONSAFEPATH, which Hermes and its tools would inherit.
+SAFE_PATH = "-P"
 # Set by `omh` for its own TUI (omh/tui/launch.py, FALLBACK_SENTINEL_ENV), which starts `hermes --tui`
 # in the terminal the person is in. Tern must not take that over: omh's TUI keeps its own look.
 OMH_TUI_LAUNCH_ENV = "OMH_TUI_FALLBACK_SENTINEL"
@@ -64,16 +67,16 @@ def backend_command(original: str, config: dict) -> list[str]:
         return list(config["backend"])
     # Hermes's managed launcher bootstraps the correct interpreter and dependencies.
     # Conventional virtualenv installations can use an explicit --backend command.
-    return [sys.executable, "-u", "-m", "hermes_for_tern.gateway_bridge", original]
+    return [sys.executable, SAFE_PATH, "-u", "-m", "hermes_for_tern.gateway_bridge", original]
 
 
-def launcher_body(interpreter: str | None = None) -> str:
+def launcher_body(interpreter: str | None = None, flags: str = f"{SAFE_PATH} ") -> str:
     return (
         "#!/bin/sh\n"
         + MARKER
         + "\nexec "
         + shlex.quote(interpreter or sys.executable)
-        + ' -m hermes_for_tern "$@"\n'
+        + f' {flags}-m hermes_for_tern "$@"\n'
     )
 
 
@@ -108,7 +111,9 @@ def launcher_matches(path: Path, config: dict | None = None) -> bool:
         if len(lines) != 3 or lines[:2] != ["#!/bin/sh", MARKER]:
             return False
         command = shlex.split(lines[2])
-        if len(command) != 5 or command[0] != "exec" or command[2:] != ["-m", "hermes_for_tern", "$@"]:
+        # Wrappers installed by 0.1.4 and earlier have no flag.
+        flags = f"{SAFE_PATH} " if SAFE_PATH in command else ""
+        if command[:1] != ["exec"] or command[2:] != [*flags.split(), "-m", "hermes_for_tern", "$@"]:
             return False
         interpreter = command[1]
         if Path(interpreter).absolute().parent != Path(sys.executable).absolute().parent:
@@ -117,7 +122,7 @@ def launcher_matches(path: Path, config: dict | None = None) -> bool:
             return False
         # Rebuild from the validated interpreter spelling and compare verbatim: shlex.split
         # cannot distinguish "$@", unquoted $@ and the literal '$@'.
-        return content == launcher_body(interpreter)
+        return content == launcher_body(interpreter, flags)
     except (OSError, ValueError):
         return False
 
@@ -251,6 +256,7 @@ def run_demo(duration: float) -> int:
 
     command = [
         sys.executable,
+        SAFE_PATH,
         "-u",
         "-m",
         "hermes_for_tern.demo_backend",
