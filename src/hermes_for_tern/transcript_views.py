@@ -389,6 +389,7 @@ def transcript_row(
     assets: dict[str, str] | None = None,
     watch: Callable | None = None,
     copy: Callable | None = None,
+    action: Callable | None = None,
 ):
     if row.kind == "thought":
         return thought(row, state)
@@ -498,9 +499,30 @@ def transcript_row(
             if copy and reply_before(state, row)
             else None
         )
-        if not signed and not take:
+        back = (
+            pressable(
+                ui.icon("undo", key="icon"),
+                "Undo",
+                class_="hft-copy",
+                label="Undo this turn",
+                title="Take back your last message and this reply. Files stay as they are.",
+                fn=lambda: action("undo"),
+                key="undo",
+            )
+            if action and latest and any(r.kind == "user" for r in state.rows)
+            else None
+        )
+        if not signed and not take and not back:
             return note
-        return ui.row(note, signed, take, role="delivered-line", key=f"{row.key}-signed")
+        return ui.row(note, signed, take, back, role="delivered-line", key=f"{row.key}-signed")
+    if row.kind == "undone" and action and state.reviewable() is row:
+        return ui.col(
+            ui.text(row.text, role="notice", key="text"),
+            button("Review file changes", lambda: action("review-files"), key="review"),
+            role="undone",
+            key=row.key,
+            gap="sm",
+        )
     return ui.text(row.text, role="notice", key=row.key)
 
 

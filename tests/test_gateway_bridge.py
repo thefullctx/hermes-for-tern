@@ -841,3 +841,126 @@ def test_the_bridge_shows_when_an_answer_was_settled_elsewhere_and_stays_connect
         return {"result": {}}
 
     run(bridge_scenario(monkeypatch, reply, scenario))
+
+
+def user_row(row_id, submission=None, **extra):
+    meta = {"display_metadata": {"submission_id": submission}} if submission else {}
+    return {"role": "user", "row_id": row_id, "text": "hi", "content": "hi", **meta, **extra}
+
+
+def turns(*rows, revision=7, generation=5, **extra):
+    return {
+        **SNAPSHOT,
+        "revision": revision,
+        "execution_generation": generation,
+        "messages": list(rows),
+        "display_messages": list(rows),
+        **extra,
+    }
+
+
+REWOUND = {
+    "revision": 8,
+    "execution_generation": 6,
+    "rewound_count": 3,
+    "target_message": {"id": 3, "timestamp": 12.5},
+}
+
+
+def resumed(*replies, rows=(user_row(1), user_row(3))):
+    wire = Wire([turns(*rows), *replies])
+    adapter = Adapter(wire)
+    run(adapter.request("session.resume", {"session_id": "local-one"}))
+    return adapter, wire
+
+
+def test_gateway_undo_rewinds_with_the_current_revision_and_generation():
+    hint = {"files": ["a.txt"], "text": "a.txt"}
+    adapter, wire = resumed(
+        turns(user_row(1), user_row(3)), REWOUND, {"enabled": True, "checkpoints": [], "undo_hint": hint}
+    )
+    result = run(adapter.request("session.undo", {"session_id": "local-one"}))
+    method, params = wire.calls[2]
+    assert method == "session.mutate" and params.pop("request_id")
+    assert params == {
+        "session_id": "local-one",
+        "operation": "rewind",
+        "payload": {"target_message_id": 3},
+        "expected_revision": 7,
+        "expected_generation": 5,
+    }
+    assert wire.calls[3][1] == {"session_id": "local-one", "undo_since": 12.5, "undo_message_id": 3}
+    assert result == {"removed": 3, "undone_at": 12.5, "checkpoints": True, "undo_hint": hint}
+    assert adapter.sessions["local-one"]["revision"] == 8
+
+
+def test_gateway_undo_takes_back_the_prompt_this_pane_sent():
+    adapter, wire = resumed({"status": "started", "admission_id": "a"})
+    run(adapter.request("prompt.submit", {"session_id": "local-one", "text": "hi"}))
+    mine = wire.calls[-1][1]["submission_id"]
+    wire.replies = [turns(user_row(3), user_row(9, mine)), REWOUND, {"enabled": False}]
+    result = run(adapter.request("session.undo", {"session_id": "local-one"}))
+    assert wire.calls[3][1]["payload"] == {"target_message_id": 9}
+    assert result["checkpoints"] is False and "undo_hint" not in result
+    # The turn before it is the next one to take back.
+    wire.replies = [turns(user_row(3)), REWOUND, {"enabled": False}]
+    run(adapter.request("session.undo", {"session_id": "local-one"}))
+    assert wire.calls[6][1]["payload"] == {"target_message_id": 3}
+
+
+@pytest.mark.parametrize(
+    "now",
+    [
+        turns(user_row(1), user_row(3), user_row(5, "another-window")),
+        turns(user_row(1)),
+        turns(user_row(1), user_row(3), running=True),
+    ],
+)
+def test_gateway_undo_changes_nothing_when_the_last_turn_is_not_the_one_shown(now):
+    adapter, wire = resumed(now)
+    with pytest.raises(RpcError, match="session_changed|session_busy"):
+        run(adapter.request("session.undo", {"session_id": "local-one"}))
+    assert [method for method, _ in wire.calls] == ["session.resume", "session.resume"]
+
+
+def test_gateway_undo_skips_rows_nobody_typed_as_a_turn():
+    rows = (
+        user_row(1),
+        user_row(2, display_kind="steer"),
+        user_row(4, archived=True),
+        user_row(5, display_kind="notice"),
+    )
+    adapter, wire = resumed(turns(*rows), REWOUND, {"enabled": False}, rows=rows)
+    run(adapter.request("session.undo", {"session_id": "local-one"}))
+    assert wire.calls[2][1]["payload"] == {"target_message_id": 1}
+
+
+def test_gateway_undo_never_targets_a_row_the_conversation_does_not_show():
+    # A compaction summary is a user row to the model, and is missing from the display rows.
+    now = {**turns(user_row(1), user_row(6)), "display_messages": [user_row(1)]}
+    wire = Wire([now, now, REWOUND, {"enabled": False}])
+    adapter = Adapter(wire)
+    run(adapter.request("session.resume", {"session_id": "local-one"}))
+    run(adapter.request("session.undo", {"session_id": "local-one"}))
+    assert wire.calls[2][1]["payload"] == {"target_message_id": 1}
+
+
+def test_gateway_undo_with_no_turn_changes_nothing():
+    adapter, wire = resumed(turns(), rows=())
+    assert run(adapter.request("session.undo", {"session_id": "local-one"})) == {"removed": 0}
+
+
+def test_gateway_undo_stands_when_the_file_hint_cannot_be_read():
+    adapter, _ = resumed(
+        turns(user_row(1), user_row(3)), REWOUND, RpcError({"code": 4001, "message": "invalid_params"})
+    )
+    assert run(adapter.request("session.undo", {"session_id": "local-one"})) == {
+        "removed": 3,
+        "undone_at": 12.5,
+    }
+
+
+def test_reading_checkpoints_never_drops_the_connection_but_restoring_is_not_a_read():
+    reads = gateway_bridge.READ_ONLY_METHODS
+    assert {"rollback.list", "rollback.diff"} <= reads
+    assert not {"rollback.restore", "session.undo"} & reads

@@ -6,7 +6,7 @@
 [data-role='meta'], [data-role='activity'], [data-role='dispatches'], [data-role='slash-list'],
 [data-role='recovery'], [data-role='queue-actions'], [data-role='queued-line'],
 [data-role='transcript-search'], [data-role='image-controls'], [data-role='attachments'],
-[data-role='watch'], [data-role='context'], [data-role='model-sheet'], [data-role='sessions-sheet'] {
+[data-role='watch'], [data-role='context'], [data-role='files'], [data-role='model-sheet'], [data-role='sessions-sheet'] {
   --hft-gold: light-dark(#805c20, #d5b475);
   --hft-on-gold: light-dark(#ffffff, #1d1810);
   --hft-gold-wash: light-dark(#805c2014, #d5b4751f);
@@ -425,21 +425,21 @@
 [data-role='attachment'] .sf-image { border-radius: 10px; }
 [data-role='attachment-path'] { padding: 9px 12px; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--hft-line); }
 
-/* a watched helper, and what fills the context window */
-.sf.sf-card:is([data-role='watch'], [data-role='context']) {
+/* a watched helper, what fills the context window, and what changed on disk */
+.sf.sf-card:is([data-role='watch'], [data-role='context'], [data-role='files']) {
   padding: 16px 18px !important; border: 0 !important; border-radius: 16px !important;
   background: var(--hft-raised) !important; font-family: var(--hft-sans);
   box-shadow: inset 0 0 0 1px var(--hft-line), 0 14px 40px -16px rgba(0, 0, 0, 0.5) !important; }
 
-[data-role='context'].sf.sf-card {
+:is([data-role='context'], [data-role='files']).sf.sf-card {
   box-sizing: border-box; width: calc(100% - 32px); max-width: 748px; margin: 0 auto 8px !important;
   flex: 0 1 auto; min-height: 60px; overflow-y: auto !important; /* a short pane keeps the message box */
   animation: hft-rise 320ms var(--hft-out) both; }
-.sf.sf-card[data-role='context'] > .sf-card-head .sf-head { font-size: 14px; font-weight: 600; color: var(--hft-ink); }
-.sf.sf-card[data-role='context'] > .sf-card-body { padding: 4px 0 0 !important; gap: 10px; }
-[data-role='context'] .hft-actions { position: sticky; bottom: -2px; padding: 4px 0 2px; background: var(--hft-raised); }
+.sf.sf-card:is([data-role='context'], [data-role='files']) > .sf-card-head .sf-head { font-size: 14px; font-weight: 600; color: var(--hft-ink); }
+.sf.sf-card:is([data-role='context'], [data-role='files']) > .sf-card-body { padding: 4px 0 0 !important; gap: 10px; }
+:is([data-role='context'], [data-role='files']) .hft-actions { position: sticky; bottom: -2px; padding: 4px 0 2px; background: var(--hft-raised); }
 [data-role='context'] .sf-mt-fill { background: var(--hft-gold) !important; }
-[data-role='context'] .sf-text { font-family: var(--hft-sans); font-size: 13.5px; color: var(--hft-ink); }
+:is([data-role='context'], [data-role='files']) .sf-text { font-family: var(--hft-sans); font-size: 13.5px; color: var(--hft-ink); }
 .sf.sf-row[data-role='context-row'] { align-items: center; gap: 14px; }
 .sf.sf-text[data-role='context-label'] { flex: none; width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 [data-role='context'] [data-role='context-bar'] { flex: 1 1 0; min-width: 40px; }
@@ -447,6 +447,13 @@
 .sf.sf-text[data-role='context-share'] { width: 36px; }
 .sf.sf-text[data-role='context-total'] { color: var(--hft-muted); }
 .sf.sf-text[data-role='context-note'] { font-size: 12.5px; color: var(--hft-faint); }
+.sf.sf-row:is([data-role='file-row'], [data-role='file-current']) {
+  box-sizing: border-box; width: 100%; height: 30px; padding: 0 10px; gap: 14px; align-items: center; border-radius: 10px; cursor: pointer; }
+.sf.sf-row[data-role='file-row']:hover, .sf.sf-row[data-role='file-current'] { background: var(--hft-gold-wash); }
+.sf.sf-text[data-role='file-label'] { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sf.sf-text[data-role='file-time'] { flex: none; color: var(--hft-muted); }
+.sf.sf-text[data-role='file-path'] { font-weight: 600; overflow-wrap: anywhere; }
+[data-role='files'] :is(.sf-code, .sf-diff) { font-family: var(--hft-mono); }
 
 /* Tern draws the sheets; only their accent is Hermes's */
 :is([data-role='model-sheet'], [data-role='sessions-sheet']) .pk-btn.primary {
@@ -562,7 +569,7 @@ h1.hft-word-title { margin: 0; font-size: 27px; font-weight: 600; line-height: 1
   .sf.sf-col[data-role='canvas'] *, .sf.sf-col[data-role='welcome'] *, .sf.sf-card[data-role='message-user'],
   .sf.sf-card:is([data-role='error'], [data-role='undelivered'], [data-role='approval'],
     [data-role='clarification'], [data-role='secret']),
-  .sf.sf-card[data-role='context'], .sf.sf-tool[data-role='tool'], .sf.sf-tool[data-role='tool'].st-running .sf-tool-ic,
+  .sf.sf-card:is([data-role='context'], [data-role='files']), .sf.sf-tool[data-role='tool'], .sf.sf-tool[data-role='tool'].st-running .sf-tool-ic,
   .sf.sf-text[data-role='search-hit'] .sf-t-mark,
   .sf.sf-el.hft-dispatch, .sf.sf-el.hft-dispatch.leaving,
   .hft-word-ghost, .hft-word-ink path, .hft-mono .hft-mono-ink path { animation: none; }

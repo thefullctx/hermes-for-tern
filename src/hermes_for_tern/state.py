@@ -6,6 +6,7 @@ import json
 import time
 from collections import deque
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any
 
 from .messages import ImageRef, Message
@@ -246,10 +247,42 @@ class Sheet:
     been typed to filter it, and the row the cursor sits on. `chosen` is the row's id — the model
     a switch sends, or the session a resume picks up."""
 
-    kind: str = "model"  # "model", "sessions" or "context"
+    kind: str = "model"  # "model", "sessions", "context" or "files"
     query: str = ""
     chosen: str = ""
     confirming: bool = False  # Hermes asked whether the expensive pick is worth it
+
+
+@dataclass
+class Review:
+    """What changed on disk since a checkpoint, looked at before any of it is put back."""
+
+    since: float = 0.0  # when the undone message was sent
+    checkpoints: list[dict] | None = None  # newest first; None until Hermes answers
+    cursor: int = 0
+    chosen: str = ""  # the checkpoint being compared
+    diff: dict | None = None  # its answer, once shown
+    restoring: bool = False
+
+    @property
+    def restorable(self) -> bool:
+        return bool(self.diff and (self.diff.get("diff") or self.diff.get("stat")))
+
+    def fill(self, rows) -> None:
+        """Start on the first checkpoint taken since the undone message: the likely one, though
+        Hermes cannot say for certain, so nothing is compared or restored until you pick."""
+        self.checkpoints = [
+            {key: str(row.get(key) or "") for key in ("hash", "timestamp", "message")}
+            for row in (rows if isinstance(rows, list) else ())
+            if isinstance(row, dict) and row.get("hash")
+        ]
+        for index, row in enumerate(self.checkpoints):
+            try:
+                at = datetime.fromisoformat(row["timestamp"]).timestamp()
+            except ValueError:
+                continue
+            if at >= int(self.since):
+                self.cursor = index
 
 
 @dataclass
@@ -351,6 +384,7 @@ class Conversation:
         # The model sheet over the dock, and Hermes's catalog it draws from (`model.options`).
         self.models: dict = {}
         self.sheet: Sheet | None = None
+        self.review = Review()
         self.context: dict | None = None  # what fills the window, once Hermes has said
         # The watched delegated child (`subagent.tail`), when one is open.
         self.watch: Watch | None = None
@@ -392,6 +426,57 @@ class Conversation:
         self.resumed = True
         named = f" “{self.title}”" if self.title else ""
         self.add("notice", f"Resumed{named} · {count} message{'s' * (count != 1)} before this.")
+
+    def last_turn(self) -> list[Row]:
+        """Your last message that Hermes took, and everything after it."""
+        at = next(
+            (
+                i
+                for i in reversed(range(len(self.rows)))
+                if self.rows[i].kind == "user" and not self.rows[i].args.get("not_taken")
+            ),
+            None,
+        )
+        return [] if at is None else self.rows[at:]
+
+    def not_taken(self) -> None:
+        """Hermes did not take your newest message, so it is not a turn that undo can take back."""
+        row = next((row for row in reversed(self.rows) if row.kind == "user"), None)
+        if row is not None:
+            row.args = {**row.args, "not_taken": True}
+
+    def drop_last_turn(self) -> Message | None:
+        """Hermes forgot your last message and what followed. Returns what you wrote, to use again."""
+        turn = self.last_turn()
+        if not turn:
+            return None
+        newest = not any(row.kind == "user" for row in turn[1:])
+        typed = (
+            self.recall
+            if newest and self.recall and self.recall.text
+            else Message(turn[0].text, turn[0].images)
+        )
+        # What you told Hermes while it worked goes with the turn, so it comes back with it too.
+        text = "\n\n".join([typed.text, *(row.text for row in turn if row.kind == "steer")])
+        images = typed.images or turn[0].images
+        del self.rows[len(self.rows) - len(turn) :]
+        before = self.last_turn()
+        self.recall = Message(before[0].text, before[0].images) if before else None
+        self.last_message, self.last_prompt = None, ""
+        self._assistant = self._errands = self._thought = None
+        self._turn_assistants = []
+        self.todos = []
+        self.touch()
+        return Message(text, images)
+
+    def reviewable(self) -> Row | None:
+        """The undo whose files may still be restored: only until another turn begins."""
+        for row in reversed(self.rows):
+            if row.kind == "undone":
+                return row if row.args.get("since") is not None and not self.busy else None
+            if row.kind not in ("notice", "command"):
+                return None
+        return None
 
     def begin(self, text: str) -> None:
         self.last_prompt = text

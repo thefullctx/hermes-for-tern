@@ -34,8 +34,8 @@
   it (`session.steer`). The message stays queued until Hermes takes it. If Hermes cannot say whether it
   did, the queue pauses for you to decide, so nothing is sent twice. Messages with images wait for the
   turn to end.
-- Slash commands: Hermes's own (`/compress`, `/undo`, `/usage`, `/plan`, `/goal`, …), your
-  skills, and this pane's `/model`, `/steer`, `/btw`, `/bg`, `/name`, `/resume`, `/context`, `/cost`, `/doctor`, `/clear`, `/stop`,
+- Slash commands: Hermes's own (`/compress`, `/usage`, `/plan`, `/goal`, …), your
+  skills, and this pane's `/model`, `/steer`, `/btw`, `/bg`, `/name`, `/resume`, `/undo`, `/context`, `/cost`, `/doctor`, `/clear`, `/stop`,
   `/help` and `/quit`. Hermes runs its commands the way its own terminal does (`slash.exec`, then
   `command.dispatch` for skills and commands that need the live session) and refuses what may not run
   mid-turn itself. A short answer is a note; a long one folds to a few lines that open in place.
@@ -72,6 +72,13 @@
   narrows it. ↑/↓ move, Tab or Enter inserts, Escape puts it away. A folder opens in place; its first row
   uses the whole folder. `@diff` and `@staged` add your changes. Names with spaces are quoted, so Hermes
   reads them whole. Remote and sandboxed sessions list no files.
+- **Undo** beside the latest "Delivered" (or `/undo`) takes back your last message and everything after it,
+  and puts the message back in the composer. It works between turns, one turn at a time, and changes no
+  files. If the session changed in another window, nothing is undone and a note says so.
+- After an undo, when Hermes's checkpoints are on (`checkpoints: {enabled: true}` in its `config.yaml`) and
+  files still differ, **Review file changes** lists the checkpoints. Pick one to see the changes since;
+  only then is **Restore files** offered. Files you edited yourself are kept and named. The offer ends
+  when another turn begins, because Hermes would take that turn back along with the files.
 - The context meter in the message box (or `/context`) opens what fills the window, largest part first.
   Hermes estimates each part's size. From 80% full it offers **Compress the conversation**, which runs
   Hermes's `/compress`. `/context all` still prints Hermes's own list of skills and tools.

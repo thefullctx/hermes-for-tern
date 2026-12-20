@@ -152,6 +152,7 @@ class Attachments:
                 delivery, self.delivery = self.delivery, None
                 self.state.image_preparing = False
                 if not delivery.accepted:
+                    self.state.not_taken()
                     self.state.held_message = delivery.message
                     self.state.held_uncertain = delivery.tainted
                     self.state.queue_paused = True
@@ -200,6 +201,7 @@ class Attachments:
     def keep_prompt(self, *, uncertain: bool) -> None:
         """A prompt Hermes did not take goes back to the composer, or waits beside a newer draft.
         One that may have arrived before the connection broke is always left for review."""
+        self.state.not_taken()
         message, self.inflight = self.inflight, None
         if message is None:
             return

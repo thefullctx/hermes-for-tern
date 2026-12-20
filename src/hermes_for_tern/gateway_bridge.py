@@ -33,6 +33,8 @@ READ_ONLY_METHODS = frozenset(
         "complete.slash",
         "complete.path",
         "session.context_breakdown",
+        "rollback.list",
+        "rollback.diff",
         "subagent.tail",
         "client.capabilities",
     }
@@ -118,12 +120,35 @@ def row_text(content):
     )
 
 
+def typed_turns(snapshot: dict) -> list[dict]:
+    """The messages you sent, oldest first, that Hermes still has: not a note sent into a running turn,
+    not a row compaction archived, and not its summary, which only the model's rows carry."""
+    shown = {
+        row.get("row_id")
+        for row in snapshot.get("display_messages") or ()
+        if isinstance(row, dict) and row.get("role") == "user"
+    }
+    return [
+        row
+        for row in snapshot.get("messages") or ()
+        if isinstance(row, dict)
+        and row.get("role") == "user"
+        and type(row.get("row_id")) is int
+        and row["row_id"] in shown
+        and not row.get("display_kind")
+        and not row.get("archived")
+    ]
+
+
 class Adapter:
     def __init__(self, call):
         self.wire = call
         self.sessions: dict[str, dict] = {}
         self.images: dict[str, list[dict]] = {}
         self.admissions: dict[str, dict] = {}
+        # What undo may take back: the prompt this pane sent last, else the last one it was shown.
+        self.submissions: dict[str, str] = {}
+        self.shown: dict[str, int | None] = {}
         self.controls: dict[str, tuple[str, str, dict]] = {}
         self.confirmations: dict[tuple[str, str], str] = {}
         # Notes `answer` leaves for the bridge to show, since it returns only whether a card was ours.
@@ -216,6 +241,55 @@ class Adapter:
             )
         return True
 
+    async def undo(self, sid) -> dict:
+        """Rewind to before your last message, if it is still the one this pane shows."""
+        snapshot = await self.scoped("session.resume", {"session_id": sid, "display_projection": True})
+        self.sessions[sid] = {**self.sessions.get(sid, {}), **snapshot}
+        if snapshot.get("running"):
+            raise RpcError({"code": -32000, "message": "session_busy"})
+        turns = typed_turns(snapshot)
+        mine = self.submissions.get(sid)
+        if not turns and mine is None and self.shown.get(sid) is None:
+            return {"removed": 0}
+        target = turns[-1] if turns else {}
+        metadata = target.get("display_metadata")
+        sent = metadata.get("submission_id") if isinstance(metadata, dict) else None
+        if not turns or (sent != mine if mine else target["row_id"] != self.shown.get(sid)):
+            raise RpcError({"code": -32000, "message": "session_changed"})
+        result = await self.scoped(
+            "session.mutate",
+            {
+                "session_id": sid,
+                "request_id": uuid.uuid4().hex,
+                "operation": "rewind",
+                "payload": {"target_message_id": target["row_id"]},
+                "expected_revision": required(snapshot, "revision"),
+                "expected_generation": required(snapshot, "execution_generation"),
+            },
+        )
+        self.sessions[sid].update(
+            {key: result[key] for key in ("revision", "execution_generation") if key in result}
+        )
+        self.submissions.pop(sid, None)
+        self.shown[sid] = turns[-2]["row_id"] if len(turns) > 1 else None
+        undone = {"removed": result.get("rewound_count") or 0}
+        stamp = (result.get("target_message") or {}).get("timestamp")
+        if not isinstance(stamp, (int, float)) or isinstance(stamp, bool):
+            return undone
+        undone["undone_at"] = stamp
+        try:
+            # Which files still carry the undone work. The undo stands whether or not this is known.
+            listed = await self.scoped(
+                "rollback.list",
+                {"session_id": sid, "undo_since": stamp, "undo_message_id": target["row_id"]},
+            )
+            undone["checkpoints"] = bool(listed.get("enabled"))
+            if isinstance(listed.get("undo_hint"), dict):
+                undone["undo_hint"] = listed["undo_hint"]
+        except (RpcError, TimeoutError, ValueError):
+            pass
+        return undone
+
     async def request(self, method: str, original: dict) -> dict:
         params = dict(original)
         sid = params.get("session_id")
@@ -240,6 +314,9 @@ class Adapter:
                 result = await self.wire(method, params)
             actual = result["session_id"]
             self.sessions[actual] = {**result, "_profile": params.get("profile")}
+            last = typed_turns(result)[-1:]
+            self.shown[actual] = last[0]["row_id"] if last else None
+            self.submissions.pop(actual, None)
             result = dict(result)
             result["messages"] = result.get(
                 "display_messages",
@@ -254,6 +331,8 @@ class Adapter:
                 ],
             )
             return result
+        if method == "session.undo":
+            return await self.undo(sid)
         if method == "session.list":
             params["scope"] = "stored"
         elif method == "session.close":
@@ -290,6 +369,7 @@ class Adapter:
                 raise ValueError("Gateway did not confirm admission")
             self.images.pop(sid, None)
             self.admissions[sid] = dict(result)
+            self.submissions[sid] = params["submission_id"]
             # Admission is durable and images are bound to that input, including while queued.
             return {**result, "status": "streaming"}
         elif method == "session.steer":

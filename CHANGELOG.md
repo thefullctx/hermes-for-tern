@@ -10,6 +10,9 @@
 - Copy a reply as Markdown with the button beside "Delivered".
 - See what fills the context window: press "22% context" or type `/context`. From 80% it offers to compress
   the conversation.
+- Take back the last turn with **Undo** beside "Delivered", or `/undo`. Your message returns to the composer.
+  With Hermes's checkpoints on, you can then review what changed on disk and restore it; files you edited
+  yourself are kept.
 - Press ↑ in an empty composer to bring back your last message. ↑ and ↓ now also move between the lines of
   a draft.
 

@@ -264,6 +264,16 @@ class Recovery:
                 ) % len(found)
                 self.show_row(found[self.state.search_index])
                 self.state.touch()
+        elif action == "undo":
+            self.undo()
+        elif action == "review-files":
+            self.review_files()
+        elif action.startswith("file-diff "):
+            self.show_diff(action.removeprefix("file-diff "))
+        elif action == "restore-files":
+            self.restore_files()
+        elif action == "close-files":
+            self.state.close_sheet()
         elif action == "find-close":
             self.state.search_query = ""
             self.state.touch()
