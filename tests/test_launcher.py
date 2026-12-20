@@ -1,4 +1,6 @@
 import json
+import shlex
+import subprocess
 import sys
 from pathlib import Path
 
@@ -682,3 +684,86 @@ def test_launcher_matches_rejects_changed_shell_syntax(tmp_path, monkeypatch):
     target.write_text(changed)
     assert not launcher.launcher_matches(target)
     assert_uninstall_refused(target, changed, backup)
+
+
+def uv_tool(tmp_path, monkeypatch):
+    """Run as the program `uv tool install` sets up: a fixed environment, with uv's receipt in it."""
+    env = tmp_path / "uv tools" / "hermes-for-tern"
+    (env / "bin").mkdir(parents=True, exist_ok=True)
+    (env / "uv-receipt.toml").write_text("[tool]\n")
+    command = env / "bin" / "hermes-for-tern"
+    command.write_text('#!/bin/sh\necho "tern $*"\n')
+    command.chmod(0o755)
+    monkeypatch.setattr(launcher.sys, "prefix", str(env))
+    monkeypatch.setattr(launcher.sys, "executable", str(env / "bin" / "python"))
+    return command
+
+
+def run_wrapper(target, *args):
+    return subprocess.run([str(target), *args], capture_output=True, text=True, check=True).stdout
+
+
+def test_install_from_a_uv_tool_points_at_the_stable_tool_path(tmp_path, monkeypatch):
+    command = uv_tool(tmp_path, monkeypatch)
+    target, saved, _ = installed_launcher(tmp_path, monkeypatch)
+    assert str(command) in target.read_text() and "python" not in target.read_text()
+    assert launcher.launcher_matches(target, saved)
+    assert run_wrapper(target, "--resume", "two words") == "tern --resume two words\n"
+
+
+def test_hermes_still_starts_after_the_tool_itself_was_removed(tmp_path, monkeypatch):
+    command = uv_tool(tmp_path, monkeypatch)
+    target, _, backup = installed_launcher(tmp_path, monkeypatch)
+    backup.write_text('#!/bin/sh\necho "original $*"\n')
+    command.unlink()
+    assert run_wrapper(target, "two words", "x") == "original two words x\n"
+
+
+def test_install_from_a_checkout_is_unchanged(tmp_path, monkeypatch):
+    target, _, _ = installed_launcher(tmp_path, monkeypatch)
+    assert target.read_text() == (
+        f'#!/bin/sh\n{launcher.MARKER}\nexec {shlex.quote(sys.executable)} -m hermes_for_tern "$@"\n'
+    )
+
+
+def test_uninstall_works_after_the_tool_was_upgraded(tmp_path, monkeypatch):
+    uv_tool(tmp_path, monkeypatch)
+    target, _, _ = installed_launcher(tmp_path, monkeypatch)
+    command = uv_tool(tmp_path, monkeypatch)  # uv rewrites the command, and may change its Python
+    monkeypatch.setattr(launcher.sys, "executable", str(command.with_name("python3.15")))
+    launcher.uninstall()
+    assert target.read_text() == ORIGINAL and not launcher.settings_path().exists()
+
+
+def test_uninstall_refuses_a_changed_tool_wrapper(tmp_path, monkeypatch):
+    uv_tool(tmp_path, monkeypatch)
+    target, _, backup = installed_launcher(tmp_path, monkeypatch)
+    wrapper = target.read_text()
+    for changed in (
+        wrapper + "echo extra\n",
+        wrapper.replace('"$@"', "$@"),
+        wrapper.replace("|| exec", "|| :"),
+    ):
+        target.write_text(changed)
+        assert_uninstall_refused(target, changed, backup)
+
+
+def test_install_from_a_temporary_uv_run_is_refused(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    cache = tmp_path / "cache"
+    env = cache / "archive-v0" / "abc"
+    env.mkdir(parents=True)
+    (cache / "CACHEDIR.TAG").write_text("Signature")
+    monkeypatch.setattr(launcher.sys, "prefix", str(env))
+    target = tmp_path / "hermes"
+    target.write_text(ORIGINAL)
+    monkeypatch.setattr(launcher.shutil, "which", lambda _: str(target))
+    with pytest.raises(RuntimeError, match="uv tool install"):
+        launcher.install()
+    assert target.read_text() == ORIGINAL and not launcher.settings_path().exists()
+
+
+def test_a_second_install_says_how_to_remove_the_first(tmp_path, monkeypatch):
+    installed_launcher(tmp_path, monkeypatch)
+    with pytest.raises(RuntimeError, match="hermes --uninstall"):
+        launcher.install()

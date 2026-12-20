@@ -9,6 +9,8 @@ coverage must be reported honestly rather than implied by passing controlled tes
 - [ ] Tests, lint and formatting pass for the final commit.
 - [ ] Review recovery, paused queue and search screenshots from native Tern.
 - [ ] Confirm no changes to Hermes configuration, credentials, dependencies or approval policy.
+- [ ] With a temporary `HOME`: `uv tool install` from the commit, `--install`, `uv tool upgrade`, `--uninstall`,
+      and check that the original `hermes` is back unchanged.
 - [ ] Review the changelog and recovery-storage documentation.
 
 ## Automated failure checks

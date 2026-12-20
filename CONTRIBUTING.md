@@ -21,6 +21,9 @@ uv run hermes-for-tern            # with your real Hermes
 uv run hermes-for-tern --demo 30  # a labelled simulation; no model calls, commands or file changes
 ```
 
+To use your checkout as `hermes`, run `uv run hermes-for-tern --install`, and keep the checkout and its
+`.venv` in place. Run `hermes --uninstall` before moving or removing it.
+
 ## Before you open a pull request
 
 ```sh

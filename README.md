@@ -21,15 +21,14 @@ Prerequisites:
 - Tern with Surface Protocol v1, `dock`, and the native component vocabulary.
 - A working Hermes Agent installation and model configuration.
 
-From this repository:
+Install it, then let it take over `hermes` inside Tern:
 
 ```sh
-git clone https://github.com/thefullctx/hermes-for-tern.git
-cd hermes-for-tern
-uv sync --frozen
-uv run hermes-for-tern --doctor
-uv run hermes-for-tern --install
+uv tool install git+https://github.com/thefullctx/hermes-for-tern
+hermes-for-tern --install
 ```
+
+If your shell cannot find `hermes-for-tern`, run `uv tool update-shell` and open a new terminal.
 
 Then open Tern in your project and run:
 
@@ -39,14 +38,19 @@ hermes
 
 The installer saves your existing launcher beside it as `hermes.before-tern` and installs
 a small wrapper. It never modifies the Hermes repository, dependencies, credentials or
-approval configuration. Keep this checkout and its `.venv` in place while the wrapper is installed.
+approval configuration. `hermes-for-tern --doctor` checks the installation and the connection to Hermes.
+
+To get the newest version later, run `uv tool upgrade hermes-for-tern`. The wrapper keeps working.
+
+**Installed from a checkout before?** Run `hermes --uninstall` first, then the two commands above.
+To keep working from a checkout instead, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 If you also use omh, its own TUI keeps its look inside Tern: `omh` starts `hermes --tui` in the same
 terminal, and the wrapper passes that launch straight through. To let Tern take over that launch
 too, set `"omh_tui_passthrough": false` in `launcher.json` in `$XDG_CONFIG_HOME/hermes-for-tern/`
 (by default `~/.config/hermes-for-tern/`).
 
-To try it without installing the wrapper, run `uv run hermes-for-tern` inside Tern.
+To try it without installing the wrapper, run `hermes-for-tern` inside Tern.
 
 ## Preview
 
@@ -65,7 +69,7 @@ To re-record the scenes and render every preview image (needs Tern and ffmpeg):
 
 ### Try the demo
 
-Inside Tern, run `uv run hermes-for-tern --demo 30` for a labelled simulation. It makes no model
+Inside Tern, run `hermes-for-tern --demo 30` for a labelled simulation. It makes no model
 requests, runs no tools, and changes no project files. `--demo` defaults to five minutes;
 `--demo 30` and `--demo=30` accept durations from 10 to 1,800 seconds. Demo mode does not require
 installed Hermes or launcher settings and never falls back to the real Hermes command: missing Tern,
@@ -88,7 +92,7 @@ Hermes's managed environment.
 For a conventional Hermes virtualenv installation without `--run-module`, specify its backend:
 
 ```sh
-uv run hermes-for-tern --install --backend '/absolute/path/to/hermes-venv/bin/python -u -m tui_gateway.entry'
+hermes-for-tern --install --backend '/absolute/path/to/hermes-venv/bin/python -u -m tui_gateway.entry'
 ```
 
 That interpreter must have Hermes's dependencies and its modules must be importable from your
@@ -188,8 +192,12 @@ Type `@` to point Hermes at a file or folder: pick one from the list with â†‘/â†
 ## Restore the original command
 
 ```sh
-uv run hermes-for-tern --uninstall
+hermes --uninstall
+uv tool uninstall hermes-for-tern
 ```
+
+Keep that order. If the tool is removed first, `hermes` starts the original interface, and the wrapper
+stays until you move `hermes.before-tern` back over it.
 
 To temporarily use the original interface even inside Tern:
 
@@ -197,8 +205,8 @@ To temporarily use the original interface even inside Tern:
 hermes --plain
 ```
 
-`TERN_TSP=0 hermes` also disables surface detection. Before moving/removing this checkout or
-updating an installation that replaces its outer `hermes` launcher, uninstall the wrapper.
+`TERN_TSP=0 hermes` also disables surface detection. Before updating a Hermes
+installation that replaces its outer `hermes` launcher, uninstall the wrapper.
 The uninstaller validates the complete managed wrapper, including its marker, interpreter
 environment and argument forwarding, and refuses to overwrite a launcher that somebody changed
 after installation.
