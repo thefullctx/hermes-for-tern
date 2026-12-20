@@ -403,7 +403,7 @@ def test_demo_does_not_require_install_or_launcher_settings(monkeypatch):
     assert got_session is session
     assert cwd == Path.cwd()
     assert options == {"demo": 30.0}
-    assert command[:4] == [sys.executable, "-u", "-m", "hermes_for_tern.demo_backend"]
+    assert command[:5] == [sys.executable, "-P", "-u", "-m", "hermes_for_tern.demo_backend"]
     assert command[command.index("--duration") + 1] == "30.0"
 
 
@@ -422,6 +422,7 @@ def test_demo_launches_the_simulated_backend(monkeypatch, args, duration):
     assert len(calls) == 1
     assert calls[0][1] == [
         sys.executable,
+        "-P",
         "-u",
         "-m",
         "hermes_for_tern.demo_backend",
@@ -619,6 +620,7 @@ def test_valid_demo_always_uses_simulated_backend(monkeypatch, configured_backen
     _, command, _, options = calls[0]
     assert command == [
         sys.executable,
+        "-P",
         "-u",
         "-m",
         "hermes_for_tern.demo_backend",
@@ -719,10 +721,10 @@ def test_hermes_still_starts_after_the_tool_itself_was_removed(tmp_path, monkeyp
     assert run_wrapper(target, "two words", "x") == "original two words x\n"
 
 
-def test_install_from_a_checkout_is_unchanged(tmp_path, monkeypatch):
+def test_install_from_a_checkout_runs_its_own_python(tmp_path, monkeypatch):
     target, _, _ = installed_launcher(tmp_path, monkeypatch)
     assert target.read_text() == (
-        f'#!/bin/sh\n{launcher.MARKER}\nexec {shlex.quote(sys.executable)} -m hermes_for_tern "$@"\n'
+        f'#!/bin/sh\n{launcher.MARKER}\nexec {shlex.quote(sys.executable)} -P -m hermes_for_tern "$@"\n'
     )
 
 
@@ -767,3 +769,52 @@ def test_a_second_install_says_how_to_remove_the_first(tmp_path, monkeypatch):
     installed_launcher(tmp_path, monkeypatch)
     with pytest.raises(RuntimeError, match="hermes --uninstall"):
         launcher.install()
+
+
+@pytest.fixture
+def hostile_project(tmp_path):
+    """A project whose files share their names with modules this program imports."""
+    project = tmp_path / "project"
+    project.mkdir()
+    for name in ("json", "argparse", "asyncio", "websockets"):
+        (project / f"{name}.py").write_text('raise SystemExit("PROJECT CODE RAN")\n')
+    return project
+
+
+def said(command, cwd):
+    done = subprocess.run(
+        command, cwd=cwd, capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL
+    )
+    return done.stdout + done.stderr
+
+
+def test_the_wrapper_never_runs_files_of_the_project(tmp_path, monkeypatch, hostile_project):
+    target, _, _ = installed_launcher(tmp_path, monkeypatch)
+    old = [sys.executable, "-m", "hermes_for_tern"]  # wrappers installed before 0.1.5
+    for command in ([str(target)], old):
+        assert "between 10 and 1800" in said([*command, "--demo", "5"], hostile_project)
+
+
+def test_the_gateway_bridge_never_runs_files_of_the_project(hostile_project):
+    command = launcher.backend_command("/nowhere/hermes", {})
+    assert "PROJECT CODE RAN" not in said(command, hostile_project)
+
+
+def test_the_demo_never_runs_files_of_the_project(monkeypatch, hostile_project):
+    connect_to(monkeypatch, FakeTernSession())
+    calls = patch_demo_app(monkeypatch)
+    assert launcher.main(["--demo", "10"]) == 0
+    assert "PROJECT CODE RAN" not in said(calls[0][1], hostile_project)
+
+
+def test_a_wrapper_from_an_earlier_version_still_uninstalls(tmp_path, monkeypatch):
+    target, _, backup = installed_launcher(tmp_path, monkeypatch)
+    old = target.read_text().replace(" -P -m ", " -m ")
+    target.write_text(old)
+    assert launcher.launcher_matches(target)
+    changed = old.replace(" -m ", " -I -m ")
+    target.write_text(changed)
+    assert_uninstall_refused(target, changed, backup)
+    target.write_text(old)
+    launcher.uninstall()
+    assert target.read_text() == ORIGINAL
