@@ -12,6 +12,7 @@ from pathlib import Path
 from tern_sdk import EditEvent, ErrorEvent, FocusEvent, GoneEvent, Key, SendEvent, UndoEvent, VisibleEvent
 
 from .attachment_app import Attachments
+from .path_app import Paths
 from .slash_app import (
     Commands,
     COMMANDS as COMMANDS,
@@ -57,7 +58,7 @@ def is_command(text: str) -> bool:
 DIGITS = "123456789"
 
 
-class App(Lifecycle, Attachments, Commands, Sheets, Sessions, Recovery):
+class App(Lifecycle, Attachments, Commands, Paths, Sheets, Sessions, Recovery):
     def __init__(self, session, command: list[str], cwd: Path, options: dict):
         self.session = session
         self.command = command
@@ -87,6 +88,7 @@ class App(Lifecycle, Attachments, Commands, Sheets, Sessions, Recovery):
         # What each in-flight slash request was for: the draft a completion answers, or the command.
         self.asked: dict[Future, str] = {}
         self.completing: Future | None = None
+        self.init_paths()
         # The model each in-flight switch asked for; other settings share `config.set`.
         self.model_asks: dict[Future, str] = {}
         self.reveal: str | None = None  # the row a search landed on, until it has been drawn
@@ -234,6 +236,7 @@ class App(Lifecycle, Attachments, Commands, Sheets, Sessions, Recovery):
                 self.local_action,
                 self.image_path if self.image_path_open else None,
                 self.steer_queued,
+                self.pick_path,
             )
         )
         if self.reveal:
@@ -290,6 +293,7 @@ class App(Lifecycle, Attachments, Commands, Sheets, Sessions, Recovery):
         self.asked.clear()
         self.model_asks.clear()
         self.completing = None
+        self.init_paths()
         self.gateway = {}
         self.start_deadline = time.monotonic() + 60
         if self.backend:
@@ -308,6 +312,7 @@ class App(Lifecycle, Attachments, Commands, Sheets, Sessions, Recovery):
         for method, future, deadline in batch:
             scope = self.request_sessions.get(future)
             if scope and scope != self.state.session_id:
+                self.listed(future)
                 self.request_sessions.pop(future, None)
                 self.asked.pop(future, None)
                 continue
@@ -323,6 +328,8 @@ class App(Lifecycle, Attachments, Commands, Sheets, Sessions, Recovery):
                         self.backend.forget(future)
                     if method == "complete.slash":
                         self.asked.pop(future, None)  # the list keeps this pane's own commands
+                    elif method == "complete.path":
+                        self.listed(future)
                     elif method == "session.steer":
                         self.steered()
                     elif method == "session.resume" and self.switching:
@@ -444,6 +451,8 @@ class App(Lifecycle, Attachments, Commands, Sheets, Sessions, Recovery):
                         self.state.touch()
                 elif method == "subagent.tail":
                     self.state.watch_tail(result)
+                elif method == "complete.path":
+                    self.listed(future, result)
                 elif method == "session.steer":
                     self.steered(result)
                 elif method in ("subagent.interrupt", "subagent.steer"):
@@ -457,6 +466,8 @@ class App(Lifecycle, Attachments, Commands, Sheets, Sessions, Recovery):
             except Exception as exc:
                 if method == "complete.slash":
                     self.asked.pop(future, None)
+                elif method == "complete.path":
+                    self.listed(future, error=exc)
                 elif method == "session.steer":
                     self.steered(error=exc)
                 elif method == "slash.exec" and getattr(exc, "code", None) in DISPATCH_CODES:
@@ -813,7 +824,7 @@ class App(Lifecycle, Attachments, Commands, Sheets, Sessions, Recovery):
                         if draft is self.draft:
                             self.state.draft_images = ()
                     self.state.arm_exit(time.monotonic())
-            elif self.slash_key(item):
+            elif self.slash_key(item) or self.path_key(item):
                 pass
             elif self.sheet_key(item):
                 pass
@@ -853,8 +864,8 @@ class App(Lifecycle, Attachments, Commands, Sheets, Sessions, Recovery):
             self.image_path = Draft(item.text or "", len(item.text or ""))
             self.attachment_action("image-path-submit")
         elif isinstance(item, SendEvent) and item.id == "dock.composer":
-            # Tern's own send key on a command being typed runs the highlighted row, as Enter does.
-            if not self.slash_key(Key(name="enter")):
+            # Tern's own send key acts on the highlighted row of an open list, as Enter does.
+            if not (self.slash_key(Key(name="enter")) or self.path_key(Key(name="enter"))):
                 self.submit(item.text or "")
         elif isinstance(item, FocusEvent):
             self.surface.focus(
@@ -872,3 +883,4 @@ class App(Lifecycle, Attachments, Commands, Sheets, Sessions, Recovery):
             self.typed = self.draft.text
             self.state.slash.cursor = 0
         self.ask_completions()
+        self.ask_paths()

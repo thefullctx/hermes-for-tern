@@ -166,8 +166,12 @@ def slash_list(state: Conversation, draft: Draft, pick: Callable | None):
     does, the highlighted one marked. It grows and shrinks with every keystroke (see App.slash_key)."""
     if not slash_open(state, draft):
         return None
-    rows = slash_rows(state, draft.text)
-    cursor = min(state.slash.cursor, len(rows) - 1)
+    return choice_list(slash_rows(state, draft.text), state.slash.cursor, pick, key="slash")
+
+
+def choice_list(rows: list[dict], cursor: int, pick: Callable | None, *, key: str):
+    """Rows to choose from, above the composer: commands, or files after an `@`."""
+    cursor = min(cursor, len(rows) - 1)
     top, bottom = slash_window(rows, cursor)
     lines = []
     for index in range(top, bottom):
@@ -179,7 +183,7 @@ def slash_list(state: Conversation, draft: Draft, pick: Callable | None):
                 ui.text("skill", key="kind", role="slash-kind") if row.get("skill") else None,
                 ui.text(row["detail"], key="detail", role="slash-detail") if row["detail"] else None,
                 role="slash-current" if current else "slash-row",
-                key=f"row-{row['name']}",
+                key=f"row-{index}" if key == "paths" else f"row-{row['name']}",
                 on_click=(lambda _, at=index: pick(at)) if pick else None,
             )
         )
@@ -187,7 +191,7 @@ def slash_list(state: Conversation, draft: Draft, pick: Callable | None):
     if top or more:
         shown = f"{top + 1}–{bottom} of {len(rows)}"
         lines.append(ui.text(f"{shown} · ↑↓ to see more", role="slash-more", key="more"))
-    return ui.col(*lines, gap="none", role="slash-list", key="slash")
+    return ui.col(*lines, gap="none", role="slash-list", key=key)
 
 
 def slash_ghost(state: Conversation, draft: Draft) -> str | None:

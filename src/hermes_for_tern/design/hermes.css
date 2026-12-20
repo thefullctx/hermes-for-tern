@@ -352,7 +352,8 @@
   align-self: stretch; box-sizing: border-box; width: 100%; height: 28px; padding: 0 10px; gap: 14px; align-items: center; border-radius: 10px; cursor: pointer; }
 .sf.sf-row[data-role='slash-row']:hover, .sf.sf-row[data-role='slash-current'] { background: var(--hft-gold-wash); }
 [data-role='slash-list'] .sf-text { font-family: var(--hft-sans); font-size: 13.5px; white-space: nowrap; }
-.sf.sf-text[data-role='slash-name'] { flex: none; min-width: 130px; font-weight: 500; color: var(--hft-ink); }
+.sf.sf-text[data-role='slash-name'] {
+  flex: none; min-width: 130px; max-width: 75%; overflow: hidden; text-overflow: ellipsis; font-weight: 500; color: var(--hft-ink); }
 [data-role='slash-current'] .sf-text[data-role='slash-name'] { color: var(--hft-gold); }
 .sf.sf-text[data-role='slash-kind'] { flex: none; font-size: 12px; color: var(--hft-gold); }
 .sf.sf-text[data-role='slash-detail'] {

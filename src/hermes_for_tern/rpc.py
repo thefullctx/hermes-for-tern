@@ -19,6 +19,13 @@ class RpcError(RuntimeError):
         super().__init__(str(error.get("message", "Hermes request failed")))
 
 
+def unsupported(error: Exception) -> bool:
+    """Whether Hermes refused because this version of it has no such method."""
+    return isinstance(error, RpcError) and (
+        error.code == -32601 or str(error) in ("invalid_params", "unknown_method")
+    )
+
+
 class Backend:
     """Only the reader thread consumes stdout; the UI never blocks on a model call."""
 
