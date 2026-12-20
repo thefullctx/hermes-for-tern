@@ -24,6 +24,7 @@ FOLD = 5.5
 QUIET_TOOLS = {"todo_list", "todo"}
 # Seconds a first Ctrl+C waits for the second that leaves.
 EXIT_WINDOW = 2.0
+COPIED = 2.0  # seconds a copied reply says so
 # Seconds of silence while thinking after which Hermes is musing and the pen writes its working mark.
 MUSING = 4.0
 # Seconds a dispatch stays; the last LEAVE of them it fades out.
@@ -329,6 +330,9 @@ class Conversation:
         self._away: list[Dispatch] = []  # held until the pane is seen again
         self.last_prompt = ""
         self.last_message: Message | None = None
+        self.recall: Message | None = None  # your last message as you typed it, for Up
+        self.copied: str | None = None  # the turn whose reply was just copied
+        self.copied_at = 0.0
         self.held_message: Message | None = None
         self.held_uncertain = False
         self.draft_images: tuple[ImageRef, ...] = ()
@@ -377,6 +381,8 @@ class Conversation:
             role, text = message.get("role"), str(message.get("text") or "")
             if role in ("user", "assistant") and text.strip():
                 self.add(role, text)
+                if role == "user":
+                    self.recall = Message(text)
                 count += 1
             elif role == "tool":
                 name = str(message.get("name") or "tool")
@@ -486,6 +492,9 @@ class Conversation:
         self._paced_at = now
         if self.exit_armed is not None and now >= self.exit_armed + EXIT_WINDOW:
             self.exit_armed = None
+            self.touch()
+        if self.copied is not None and now >= self.copied_at + COPIED:
+            self.copied = None
             self.touch()
         musing = (
             self.busy and self.activity == "Thinking" and not self.questions and now >= self.heard + MUSING
@@ -934,6 +943,7 @@ class Conversation:
         self.title = ""
         self.last_prompt = ""
         self.last_message = None
+        self.recall = None
         self.resumed = False
         self.busy = False
 

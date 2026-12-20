@@ -7,6 +7,9 @@
 - Correct Hermes while it works, without stopping it: press **Send now** on a waiting message, or type
   `/steer <text>`.
 - Point at a file or folder: type `@` and pick it from the list. `@diff` and `@staged` add your changes.
+- Copy a reply as Markdown with the button beside "Delivered".
+- Press ↑ in an empty composer to bring back your last message. ↑ and ↓ now also move between the lines of
+  a draft.
 
 ## 0.1.3 — 2026-12-20
 

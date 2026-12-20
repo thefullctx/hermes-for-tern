@@ -164,6 +164,8 @@ output; cleared/unloaded history and output Hermes did not store cannot be recon
 | Ctrl+C | Stop an active turn, or clear the draft; a second Ctrl+C within two seconds exits, so a stray press never does |
 | Escape | Stop the active turn; deny a pending approval; put the model sheet away |
 | Ctrl+D with an empty draft | Exit |
+| ↑ in an empty composer | Bring back your last message, with its images |
+| ↑/↓ in a draft | Move between its lines |
 | `/` on an empty draft | Opens the command list; keep typing to narrow it, ↑/↓ to move, Tab to complete, Enter to run, Escape to close |
 | With the model sheet open | Type to filter, ↑/↓ to move the cursor, Enter to switch, Escape to close |
 | While watching a subagent | Type a line to steer it, Enter to send, Escape to stop watching |

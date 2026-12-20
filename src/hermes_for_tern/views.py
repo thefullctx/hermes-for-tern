@@ -383,6 +383,7 @@ def view(
     image_path: Draft | None = None,
     send_now: Callable | None = None,
     files: Callable | None = None,
+    copy: Callable | None = None,
 ) -> dict:
     assets = assets or {}
     action = action or (lambda _: None)
@@ -400,7 +401,9 @@ def view(
     turns = [
         (
             key,
-            turn_nodes(rows, state, lambda row: transcript_row(row, state, retry, assets, watch), assets),
+            turn_nodes(
+                rows, state, lambda row: transcript_row(row, state, retry, assets, watch, copy), assets
+            ),
         )
         for key, rows in turns
     ]

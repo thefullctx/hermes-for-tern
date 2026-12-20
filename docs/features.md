@@ -72,6 +72,9 @@
   narrows it. ↑/↓ move, Tab or Enter inserts, Escape puts it away. A folder opens in place; its first row
   uses the whole folder. `@diff` and `@staged` add your changes. Names with spaces are quoted, so Hermes
   reads them whole. Remote and sandboxed sessions list no files.
+- **Copy** beside "Delivered" copies that turn's reply as Markdown, without its tools, through `pbcopy`,
+  `wl-copy` or `xclip`. Over SSH, or with none of them, a notice says to select the text instead.
+- ↑ in an empty composer brings back your last message as you typed it, with its images.
 - The thinking effort beside the model name: seven levels from `off` to `max`, stepped by pressing
   it, with the new level floating above the composer under a lamp. It sends
   `config.set` with `key: "reasoning"` and follows the level Hermes echoes back in `session.info`.

@@ -185,6 +185,7 @@ class Attachments:
             return
         self.state.begin(message.label)
         self.state.last_message = message
+        self.state.recall = Message(message.text, message.images)
         self.state.last_prompt = message.prompt
         self.state.rows[-1].images = message.images
         self.inflight = message

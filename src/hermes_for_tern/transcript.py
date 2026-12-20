@@ -19,6 +19,17 @@ def matches(state: Conversation) -> list[Row]:
     return [row for row in state.rows if query and query in searchable(row).casefold()]
 
 
+def reply_before(state: Conversation, delivered: Row) -> Row | None:
+    """Hermes's last words in the turn this "Delivered" line closes; None when it said nothing."""
+    at = next((index for index, row in enumerate(state.rows) if row is delivered), 0)
+    for row in reversed(state.rows[:at]):
+        if row.kind in ("user", "delivered") or (row.kind == "error" and row.name == "turn"):
+            return None
+        if row.kind == "assistant" and row.text.strip():
+            return row
+    return None
+
+
 def matching_line(row: Row, query: str) -> str:
     """The first line of a row that holds the query, which is what the search box quotes."""
     query = query.casefold()

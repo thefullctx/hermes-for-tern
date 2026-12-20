@@ -201,6 +201,12 @@
    The latest delivered turn is signed as it arrives, and its ink dries to faint with the next
    turn; a finished errands pill is signed too. */
 .sf.sf-row[data-role='delivered-line'] { align-items: center; gap: 9px; }
+.hft-copy {
+  display: flex; align-items: center; gap: 5px; height: 26px; padding: 0 8px; border: 0; border-radius: 8px;
+  background: none; color: var(--hft-faint); font-family: var(--hft-sans); font-size: 12.5px; cursor: pointer; }
+.hft-copy:hover { background: var(--hft-gold-wash); color: var(--hft-ink); }
+.hft-copy:focus-visible { outline: 2px solid var(--hft-gold); outline-offset: 2px; }
+.hft-copy .ico { width: 14px; height: 14px; }
 :is([data-role$='signature'], [data-role='working-pen']) .sf-img-svg { overflow: visible; }
 .hft-mono-ink path { stroke: var(--hft-gold); stroke-dasharray: 1 2; stroke-dashoffset: 0; }
 .hft-mono-dry .hft-mono-ink path { stroke: var(--hft-faint); }
